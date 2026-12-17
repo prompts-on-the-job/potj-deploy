@@ -138,7 +138,10 @@ realm:
   adminEventsEnabled: true
   # -- Lifetimes in seconds.
   accessTokenLifespan: 300
-  ssoSessionIdleTimeout: 1800
+  # -- Also the refresh token lifetime of every client (the website and MCP
+  # clients without offline_access): 8 hours, so users sign in at most once
+  # per business day (potj-deploy#52).
+  ssoSessionIdleTimeout: 28800
   ssoSessionMaxLifespan: 36000
   webClient:
     clientId: potj-web
