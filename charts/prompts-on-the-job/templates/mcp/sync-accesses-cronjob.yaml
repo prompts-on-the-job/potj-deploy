@@ -1,8 +1,9 @@
-{{- if and .Values.mcp.enabled .Values.mcp.accesses.enabled }}
+{{- if .Values.mcp.enabled }}
 {{- $fullname := include "potj.fullname" . }}
 {{- $s := .Values.mcp.accesses.sync }}
 # Adds the prompts gomcp's prompt_get counted in Valkey to
 # prompts_prompt.mcp_accesses, and takes them off Valkey once committed.
+# Always with gomcp: without it the counts would pile up in Valkey.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
