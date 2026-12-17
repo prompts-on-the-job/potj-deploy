@@ -69,6 +69,15 @@ spec:
             - name: PROMPTS_EMBEDDING_URL
               value: {{ printf "http://%s-embeddings:8080" $fullname | quote }}
             {{- end }}
+            {{- if $m.accesses.enabled }}
+            # prompt_get counts each prompt here; sync-mcp-accesses moves
+            # the counts to the database.
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ include "potj.valkeySecret" . }}, key: password}
+            - name: REDIS_URL
+              value: {{ printf "redis://:$(VALKEY_PASSWORD)@%s-valkey:6379/0" $fullname | quote }}
+            {{- end }}
             {{- include "potj.caEnv" . | nindent 12 }}
             {{- with $m.extraEnv }}
             {{- toYaml . | nindent 12 }}
