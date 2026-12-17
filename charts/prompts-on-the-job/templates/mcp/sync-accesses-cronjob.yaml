@@ -40,6 +40,10 @@ spec:
               args: [sync_mcp_accesses]
               env:
                 {{- include "potj.webEnv" . | nindent 16 }}
+                # The Valkey gomcp counts in (REDIS_URL of the mcp Deployment).
+                # webEnv already sets VALKEY_PASSWORD.
+                - name: PROMPTS_MCP_REDIS_URL
+                  value: {{ printf "redis://:$(VALKEY_PASSWORD)@%s-valkey:6379/0" $fullname | quote }}
                 {{- include "potj.dbEnv" (dict "ctx" . "role" "app" "host" (include "potj.dbHostPrimary" .)) | nindent 16 }}
               securityContext:
                 {{- toYaml .Values.containerSecurityContext | nindent 16 }}
