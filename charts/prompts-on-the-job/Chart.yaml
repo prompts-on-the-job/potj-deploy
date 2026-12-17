@@ -7,5 +7,5 @@ description: >-
 type: application
 version: 0.1.0
 # The tested pair of images is pinned in values.yaml (image.tag, mcp.image.tag).
-appVersion: "0.11.0"
+appVersion: "0.12.1"
 kubeVersion: ">=1.29.0-0"

@@ -187,6 +187,21 @@ mcp:
     # primary: the -rw Service / external.host (plan §5.5).
     target: replica
   extraEnv: []
+  # -- gomcp counts the prompts fetched with prompt_get in Valkey; with gomcp
+  # a CronJob (sync_mcp_accesses) adds the counts to
+  # prompts_prompt.mcp_accesses. Needs gomcp 1.6.0 and prompts-on-the-job
+  # 0.12.1 or later. Valkey keeps no data: a restart, or eviction under
+  # maxmemory, loses the counts not yet synced.
+  accesses:
+    sync:
+      schedule: "*/15 * * * *"
+      activeDeadlineSeconds: 600
+      resources:
+        requests:
+          cpu: 10m
+          memory: 192Mi
+        limits:
+          memory: 384Mi
   resources:
     requests:
       cpu: 50m

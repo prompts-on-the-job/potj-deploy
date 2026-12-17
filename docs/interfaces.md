@@ -34,6 +34,7 @@ Entrypoint commands (`container/entrypoint.sh`):
 | `k8s-setup` | 1. `migrate` (central); 2. `potj_hubs_sync --file "$KIK_MUNICIPALITIES_FILE" --grant-usage-to "$KIK_GRANT_USAGE_TO"`; 3. `kik_setup` (first admin + LLM; no hub). No `collectstatic`. | `potj_admin` |
 | `wait-migrations` | Loops `migrate --check` (every 5 s) until it succeeds, then exits 0 | `potj_app` |
 | `update_embeddings --only-missing` | Makes the embeddings prompts lack (hourly CronJob) | `potj_app` |
+| `sync_mcp_accesses` | Adds the prompts gomcp counted in Valkey (`PROMPTS_MCP_REDIS_URL`) to `prompts_prompt.mcp_accesses` (CronJob, with gomcp) | `potj_app` |
 | `setup` | Unchanged (compose) | — |
 
 The database role is chosen only by `KIK_DATABASE_USER` /
@@ -116,8 +117,10 @@ idempotent. Hub schema name: `org_` + slug with `-` → `_`.
 Environment: `DSN` (`postgresql://`), `ISSUER`, `AUDIENCE`
 (`prompt-gallery-api`), `URL` (`https://mcp.<domain>/`), `WEB_URL`
 (`https://www.<domain>`, the base of the `link` of `prompt_get`),
-`TRANSPORT=sse`, `PORT=8000`, `METRICS_PORT=9464`, optional `SSL_CERT_FILE`
-and `PROMPTS_EMBEDDING_URL` (as for the app).
+`TRANSPORT=sse`, `PORT=8000`, `METRICS_PORT=9464`, optional `SSL_CERT_FILE`,
+`PROMPTS_EMBEDDING_URL` (as for the app) and
+`REDIS_URL` (Valkey: `prompt_get` counts each prompt in the hash
+`mcp_prompt_access`).
 
 HTTP: `GET /healthz` → 200 without DB; `GET /readyz` → 200 when the DB
 answers a ping. `/mcp` and `/.well-known/oauth-protected-resource` as now.
