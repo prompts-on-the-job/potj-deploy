@@ -237,8 +237,8 @@ jobs:
               echo "present  $2"
               return
             fi
-            docker pull -q --platform linux/amd64 "ghcr.io/simplonbv/$1"
-            docker tag "ghcr.io/simplonbv/$1" "$registry/$2"
+            docker pull -q --platform linux/amd64 "ghcr.io/prompts-on-the-job/$1"
+            docker tag "ghcr.io/prompts-on-the-job/$1" "$registry/$2"
             docker push -q "$registry/$2"
             echo "copied   $2"
           }

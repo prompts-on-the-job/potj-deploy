@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | **When** | Once, for an empty Scaleway organisation. Steps 8–14 set up each environment, staging included. |
-| **Who** | Someone who owns the Scaleway organisation and has admin rights on `simplonbv/potj-deploy` |
+| **Who** | Someone who owns the Scaleway organisation and has admin rights on `prompts-on-the-job/potj-deploy` |
 | **Duration** | About half a day. Most of it is waiting for DNS, the cluster and the first certificates. |
 | **Impact** | None: nothing runs yet. Step 6 changes the name servers of both domains, which affects anything else they serve today. |
 | **Result** | Production running on `promptsonthejob.nl`, staging ready to create on `promptsonthejob.dev` |
@@ -21,7 +21,7 @@ with a **Check**; don't go on until it passes.
 - **Accounts**:
   - a Scaleway organisation, as its owner (or with IAM rights);
   - access to the registrar of both domains (name servers, DNSSEC);
-  - admin rights on `simplonbv/potj-deploy`;
+  - admin rights on `prompts-on-the-job/potj-deploy`;
   - an API key for the language model.
 - **Tools**: OpenTofu ≥ 1.11, `kubectl`, `helm`, Docker (or Colima; only
   to copy images), `gh`, `jq`, `dig`, and the

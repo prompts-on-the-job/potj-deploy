@@ -51,7 +51,7 @@ monitoring dashboards. Onboarding municipalities is in scope, as code
 - ADR-001: one Keycloak, a realm per municipality. ADR-002: MCP is a separate
   service with read-only access to the Kik-OS database.
 
-## 3. New repository: `simplonbv/potj-deploy`
+## 3. New repository: `prompts-on-the-job/potj-deploy`
 
 ```text
 potj-deploy/
@@ -612,7 +612,7 @@ Decided in review (2026-12-02):
 
 | # | Topic | Decision |
 | --- | --- | --- |
-| 1 | Repository | `simplonbv/potj-deploy` |
+| 1 | Repository | `prompts-on-the-job/potj-deploy` |
 | 2 | IdM | Our own Keycloak on `auth.<domain>`; admin console on the internet for a small group of admins (§6.2) |
 | 3 | Postgres storage | SeaweedFS locally; platform-provided storage class in production (§5.2) |
 | 4 | MCP database | Read replica by default; `primary` configurable for test/production (§5.5) |

@@ -3,7 +3,7 @@
 Deployment of **Prompts on the Job** (Kik-OS + Prompts, its MCP server
 gomcp, and Keycloak as the identity provider) on a Haven-compliant
 Kubernetes cluster: locally on the
-[haven-container](https://github.com/simplonbv/haven-container) k3d
+[haven-container](https://github.com/prompts-on-the-job/k3d-haven) k3d
 cluster, and in production on a managed Haven cluster.
 
 The design is in [docs/plan.md](docs/plan.md); the contracts with the other

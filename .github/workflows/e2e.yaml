@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  HAVEN_REPO: ${{ vars.HAVEN_REPO || 'simplonbv/haven-container' }}
+  HAVEN_REPO: ${{ vars.HAVEN_REPO || 'prompts-on-the-job/k3d-haven' }}
 
 jobs:
   e2e:

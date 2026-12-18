@@ -64,7 +64,7 @@ if [ -z "${SKIP_PULL:-}" ]; then
   done < <(
     helm template potj "${root}/charts/prompts-on-the-job" \
       --values "${env_dir}/app.yaml" --values "${env_dir}/municipalities.yaml" \
-      | sed -n 's/^ *image: *"\{0,1\}\(ghcr\.io\/simplonbv\/[^"]*\)"\{0,1\} *$/\1/p' \
+      | sed -n 's/^ *image: *"\{0,1\}\(ghcr\.io\/prompts-on-the-job\/[^"]*\)"\{0,1\} *$/\1/p' \
       | sort -u
   )
   for image in "${images[@]}"; do
