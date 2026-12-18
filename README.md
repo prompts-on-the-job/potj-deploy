@@ -59,7 +59,7 @@ The operators are cluster-scoped and installed once per cluster from
 | CloudNativePG operator | 1.30.2 (chart `cloudnative-pg` 0.29.2) | `platform/cnpg/install.sh` |
 | PostgreSQL (app) | `ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie` (includes pgvector) | app `values.yaml` |
 | PostgreSQL (Keycloak) | `ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie` | idm `values.yaml` |
-| Keycloak + operator | 26.8.2 (keycloak-k8s-resources tag `26.8.2`, cluster-wide) | `platform/keycloak-operator/VERSION` |
+| Keycloak + operator | 26.8.3 (keycloak-k8s-resources tag `26.8.3`, cluster-wide) | `platform/keycloak-operator/VERSION` |
 | keycloak-config-cli | `6.6.0-26.8.1` | idm `values.yaml` |
 | Valkey | `valkey/valkey:9.2.1-alpine3.24` | app `values.yaml` |
 | Helper image | `alpine:3.24.4` (CA bundle, helm test) | app `values.yaml` |
