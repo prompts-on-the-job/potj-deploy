@@ -6,7 +6,7 @@ resources:
   - manifests
 
 patches:
-  # Upstream 26.8.2 leaves this binding's subject in namespace "keycloak";
+  # Upstream 26.8.3 still leaves this binding's subject in namespace "keycloak";
   # the operator runs in keycloak-operator.
   - target:
       kind: ClusterRoleBinding

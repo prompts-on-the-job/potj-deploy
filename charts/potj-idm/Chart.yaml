@@ -8,5 +8,5 @@ description: >-
 type: application
 version: 0.1.0
 # Keycloak version; the operator in platform/keycloak-operator is the same.
-appVersion: "26.8.2"
+appVersion: "26.8.3"
 kubeVersion: ">=1.29.0-0"
