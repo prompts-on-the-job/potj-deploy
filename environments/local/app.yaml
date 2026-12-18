@@ -5,9 +5,9 @@ externalPort: 8443
 
 image:
   server:
-    repository: ghcr.io/simplonbv/prompts-on-the-job/server
+    repository: ghcr.io/prompts-on-the-job/prompts-on-the-job/server
   assets:
-    repository: ghcr.io/simplonbv/prompts-on-the-job/assets
+    repository: ghcr.io/prompts-on-the-job/prompts-on-the-job/assets
   tag: "0.4.0"
   pullPolicy: IfNotPresent
 
@@ -41,8 +41,8 @@ embeddings:
 
 mcp:
   image:
-    # Not published yet: simplonbv/potj-mcp has no release workflow.
-    repository: ghcr.io/simplonbv/potj-mcp
+    # Not published yet: prompts-on-the-job/potj-mcp has no release workflow.
+    repository: ghcr.io/prompts-on-the-job/potj-mcp
     tag: latest
   replicas: 1
   database:

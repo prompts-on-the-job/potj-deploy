@@ -62,7 +62,7 @@ kubectl -n potj get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.tem
 
 **prompts-on-the-job**: releases are made by release-please; take the
 version from the
-[releases](https://github.com/simplonbv/prompts-on-the-job/releases),
+[releases](https://github.com/prompts-on-the-job/prompts-on-the-job/releases),
 without the `v` (`v0.2.1` → `0.2.1`). Read its `CHANGELOG.md` from the
 current version to the new one, and look for:
 
@@ -76,8 +76,8 @@ current version to the new one, and look for:
 - **changes to the tables gomcp reads** (prompts in the hub schemas):
   gomcp may need a matching change.
 
-**gomcp** is published from `simplonbv/potj-mcp` as
-`ghcr.io/simplonbv/potj-mcp:<version>`, its release version without the
+**gomcp** is published from `prompts-on-the-job/potj-mcp` as
+`ghcr.io/prompts-on-the-job/potj-mcp:<version>`, its release version without the
 `v`. Read its changelog or the commits since the
 current version, and look for new environment variables (they go into the
 chart's `mcp` section) and for changes to the queries against the Django
@@ -102,8 +102,8 @@ registry=$(tofu -chdir=infra/envs/$env/platform output -raw registry_endpoint)
 echo "$SCW_SECRET_KEY" | docker login "${registry%%/*}" -u nologin --password-stdin
 
 copy() {
-  docker pull --platform linux/amd64 "ghcr.io/simplonbv/$1"
-  docker tag "ghcr.io/simplonbv/$1" "$registry/$2"
+  docker pull --platform linux/amd64 "ghcr.io/prompts-on-the-job/$1"
+  docker tag "ghcr.io/prompts-on-the-job/$1" "$registry/$2"
   docker push "$registry/$2"
 }
 copy "prompts-on-the-job/server:$kikos_image_tag" "prompts-on-the-job-server:$kikos_image_tag"
@@ -275,7 +275,7 @@ since. Decide this with the team first. Stop writes
 restore `pre-upgrade-<version>` (step 6) in the console (**Managed Databases →
 Backups → Restore**), then roll back the tags as above. A full restore
 runbook is still to be written
-([#4](https://github.com/simplonbv/potj-deploy/issues/4)).
+([#4](https://github.com/prompts-on-the-job/potj-deploy/issues/4)).
 
 ## Completion checklist
 

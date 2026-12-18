@@ -21,11 +21,11 @@ imagePullSecrets: []
 
 image:
   server:
-    repository: ghcr.io/simplonbv/prompts-on-the-job-server
+    repository: ghcr.io/prompts-on-the-job/prompts-on-the-job-server
   assets:
-    repository: ghcr.io/simplonbv/prompts-on-the-job-assets
+    repository: ghcr.io/prompts-on-the-job/prompts-on-the-job-assets
   embeddings:
-    repository: ghcr.io/simplonbv/prompts-on-the-job/embeddings
+    repository: ghcr.io/prompts-on-the-job/prompts-on-the-job/embeddings
   # -- One tag for server, assets and embeddings: they are released together.
   tag: ""
   pullPolicy: IfNotPresent
@@ -174,7 +174,7 @@ assets:
 mcp:
   enabled: true
   image:
-    repository: ghcr.io/simplonbv/gomcp
+    repository: ghcr.io/prompts-on-the-job/gomcp
     tag: ""
     pullPolicy: IfNotPresent
   # -- Keep at 1: gomcp keeps Streamable HTTP sessions in memory, so more
