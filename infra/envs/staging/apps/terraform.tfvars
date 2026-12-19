@@ -1,3 +1,3 @@
 # Immutable image tags; server and assets come from the same build.
-kikos_image_tag = "0.13.0"
+kikos_image_tag = "0.14.0"
 mcp_image_tag   = "1.6.0"
