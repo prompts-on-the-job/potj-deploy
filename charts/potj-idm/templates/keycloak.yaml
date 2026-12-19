@@ -120,8 +120,10 @@ spec:
               name: {{ $fullname }}-login-theme
               items:
                 {{- range $path, $_ := .Files.Glob "files/theme/**" }}
+                {{- if eq (include "potj-idm.loginThemeHas" (dict "path" $path "root" $)) "true" }}
                 - key: {{ include "potj-idm.loginThemeKey" $path }}
                   path: {{ trimPrefix "files/theme/" $path }}
+                {{- end }}
                 {{- end }}
         {{- end }}
   {{- end }}

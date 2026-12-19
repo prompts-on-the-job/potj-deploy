@@ -127,10 +127,10 @@ realm:
   displayName: Prompts on the Job
   # -- Sign-in only through the municipality's own identity provider: the
   # user gives an e-mail address and is sent to the IdP of the organization
-  # whose domain matches; there is no password form. Profile data (e-mail,
-  # names) comes from the IdP on every sign-in and is never asked for. Off
-  # only where users have passwords in Keycloak itself (the local cluster's
-  # test users).
+  # whose domain matches; there is no password form. Profile data comes from
+  # the IdP and is never asked for: the names on every sign-in, the e-mail
+  # address only when the account is created. Off only where users have
+  # passwords in Keycloak itself (the local cluster's test users).
   idpOnly: true
   # -- Brute-force detection and event logging (plan §6.2).
   bruteForceProtected: true

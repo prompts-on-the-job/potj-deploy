@@ -27,7 +27,10 @@ The IdP client secret never goes into git. It lives in Secret Manager as
 realm config Job.
 
 This runbook covers OpenID Connect, for example Microsoft Entra ID. The
-chart also accepts `type: saml`, but no SAML IdP has been tested yet.
+chart also accepts `type: saml`, but no SAML IdP has been tested yet. First
+and last names are not taken from one, and its e-mail addresses are **not
+fully checked** against `emailDomains`: add that check to the chart before
+connecting one.
 
 ## 1. Agree on the slug
 
@@ -58,10 +61,12 @@ registration*, platform *Web*) with:
 Ask back:
 
 - **all** e-mail domains its users have, for example `denhaag.nl`. A user
-  becomes a member of the municipality only when the address its IdP
-  sends is in one of these domains; with any other address the account is
-  created without membership and the app refuses the sign-in. Ask whether
-  every account in its IdP has such an address;
+  can sign in for the first time only when the address its IdP sends is in
+  one of these domains. With another address, or none, Keycloak refuses the
+  sign-in and stores nothing. Ask whether every account in its IdP has such
+  an address; a subdomain counts as another domain. Keycloak keeps the address
+  of the first sign-in: later changes in the IdP are
+  [made by hand](update-idp.md#change-a-users-e-mail-address);
 - the e-mail addresses of the hub's **first administrators**: they manage
   its members and roles in the app's Admin. Each must be the address the
   IdP sends in the `email` claim (not an alias), in one of the domains
@@ -140,8 +145,7 @@ git -C municipalities switch -c municipality-$slug
    one) use long numeric IDs, which YAML would read as a number and round.
    The chart refuses an unquoted one. Give `userInfoUrl` too: some IdPs
    (Zitadel, for one) put e-mail and names only in the userinfo response,
-   and without them the account has no e-mail address, so it is not added
-   to the municipality's organization and the app refuses the sign-in.
+   and without an e-mail address Keycloak refuses the first sign-in.
    Keycloak asks the IdP for `openid email profile`. When the IdP
    administrator says the application needs another scope (for one that
    releases groups or roles, say), add it to `extraScopes` with the exact
@@ -276,23 +280,36 @@ apply `apps` again.
 
 **Sign-in shows a Keycloak error after the IdP**: check the
 municipality's side first: the redirect URI must match exactly, and the
-ID token must carry `email`. **Events → User events** in the Keycloak
-admin console show the broker error.
+ID token or the userinfo response must carry `email`. **Events → User
+events** in the Keycloak admin console show the broker error.
+
+**After the IdP, the user reads that their e-mail address is not in one of
+the organisation's domains, or was not sent**: Keycloak refused the first
+sign-in. It stored no account, so there is nothing to delete. **User events**
+has only an `IDENTITY_PROVIDER_FIRST_LOGIN` for it, with the address and
+without an error. Fix the cause, and the user signs in again:
+
+- an address outside `emailDomains`: if the domain is the municipality's, add
+  it to the entry; if not, the municipality gives the user an address in its
+  own domain;
+- no address: the account has none in the IdP, or the IdP sends it only
+  through userinfo; then add `userInfoUrl` to the entry.
+
+**After the IdP, Keycloak says the user already exists**: another account has
+this e-mail address, or still has it as its username. See
+[Find accounts with an address outside the domains](update-idp.md#find-accounts-with-an-address-outside-the-domains)
+and [Change a user's e-mail address](update-idp.md#change-a-users-e-mail-address).
 
 **The IdP sign-in works, but the app answers "Authentication failed"**
 (`403` on `/oidc/callback` in the `potj-web` log): the token has no
 `organization` claim, because the account is not a member of the
-municipality's organization. In Keycloak, **Users** → the account: check
-its e-mail address. Membership comes from the e-mail domain, and is added
-only on the account's first sign-in:
-
-- no e-mail address: the IdP sends it only through userinfo; add
-  `userInfoUrl` to the entry;
-- an address outside `emailDomains`: add the domain to the entry, or have
-  the municipality give the user an address in its own domain.
-
-After the fix, delete the account in Keycloak so the next sign-in creates
-it again, this time as a member.
+municipality's organization. Such an account dates from before Keycloak
+refused wrong addresses at the first sign-in. Fix the cause as above, then
+delete the account in Keycloak (**Users** → the account): the next sign-in
+creates it again, as a member. Do this only for an account the app has
+always refused. One that has worked before gets a new `sub` that way, and
+with it a second, empty account in the app: correct its address instead, see
+[Change a user's e-mail address](update-idp.md#change-a-users-e-mail-address).
 
 **Sign-in works but the app says the organisation is not available**: the
 hub is missing or inactive. Check the `potj-setup` log and that the
@@ -302,7 +319,8 @@ entry has `active: true`.
 for a warning with their address in the `potj-setup` log, and see
 [Administrators](#administrators). Without a warning, compare the address
 in Keycloak (**Users** → the account) with the one in the entry: it must be
-the same.
+the same. Keycloak keeps the address of the first sign-in, also when the IdP
+now sends another.
 
 To back out, deactivate the municipality as below rather than removing
 its entry: that is the path the Jobs are built for.

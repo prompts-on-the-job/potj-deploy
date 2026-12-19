@@ -117,14 +117,33 @@ other; `potj_hubs_sync` skips it with a warning.
 - Sign-in only through the municipality's IdP (`realm.idpOnly`, on except
   in the local cluster): the user gives an e-mail address and is redirected
   to the IdP linked to its domain; `kc_idp_hint=<slug>` skips that step.
-  There is no password form. E-mail and names come from the IdP on every
-  sign-in (sync mode FORCE) and are never asked for: no profile review on
-  the first sign-in, first and last name optional, and an e-mail address
-  that already belongs to another account is an error, not a link by
-  password. The IdP must send `email`, in one of the municipality's
-  `emailDomains`: Keycloak makes a user a member of the organization by
-  e-mail domain on the first sign-in, and without membership there is no
-  `organization` claim.
+  There is no password form. E-mail and names come from the IdP and are
+  never asked for: no profile review on the first sign-in, first and last
+  name optional, and an e-mail address that already belongs to another
+  account is an error, not a link by password. The IdP must send `email`, in
+  one of the municipality's `emailDomains` (required with an `idp`).
+  Otherwise Keycloak refuses the first sign-in, with a page that says why and
+  has no form, and stores nothing. So every new account is a member of the
+  municipality's organization and gets an `organization` claim. An account
+  from before this check can still lack both.
+- The check is in the realm's flow `potj first sign-in` and in one hidden
+  user attribute per municipality, `idp-email-<slug>`, whose pattern allows
+  only its domains. With `type: saml` there is no such attribute: Keycloak's
+  own check then covers the sign-in by e-mail address, but not
+  `kc_idp_hint`.
+- The username in Keycloak is the e-mail address of the first sign-in, not the
+  IdP's `preferred_username`. Accounts from before keep the one they have.
+- The e-mail address is stored only when the account is created (sync mode
+  IMPORT); a later `email` from the IdP is ignored. Keycloak checks the
+  domain only on the first sign-in, so with sync mode FORCE an IdP could
+  afterwards give a member an address of another municipality. The chart
+  refuses another `idp.config.syncMode`. When an address really changes, an
+  administrator
+  [edits it in Keycloak](runbooks/update-idp.md#change-a-users-e-mail-address).
+- First and last name follow the IdP on every sign-in, through a mapper for
+  `given_name` and one for `family_name`. An IdP that sends only `name` sets
+  them once, when the account is created. With `type: saml` the chart adds no
+  mappers, and Keycloak then takes no names from the IdP.
 - The `organization` claim is a plain string holding the slug (the
   organization mapper is single valued, without attributes or ids).
   Consumers refuse any other shape.

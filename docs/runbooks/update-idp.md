@@ -131,6 +131,10 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
    redirect URI and the schema name. A municipality that moves to another
    IdP keeps its slug.
 
+   Changing `emailDomains` does not change existing accounts: they keep
+   their address and their membership. See
+   [Change a user's e-mail address](#change-a-users-e-mail-address).
+
 2. If the IdP gives a new client secret too, write it now, as in section
    1, steps 1 and 2: the apply below reads the Kubernetes Secret.
 
@@ -169,6 +173,90 @@ Then with a test user of the municipality:
 
 **Check**: both work. Tell the municipality's IdP administrator it is
 done, so they can remove the old secret or application.
+
+## Change a user's e-mail address
+
+Keycloak takes the e-mail address from the IdP only when it creates the
+account. It ignores a later change, because it would not check the new
+address against the municipality's `emailDomains`. First and last names do
+follow the IdP on every sign-in.
+
+When someone's address really changes (a new name, or the municipality moves
+to another domain):
+
+1. Have the municipality's IdP administrator confirm the old and the new
+   address. The new one must be in the entry's `emailDomains`; add a new
+   domain first, with section 2. **Keycloak does not check this** when an
+   administrator edits an address.
+2. In Keycloak, realm `potj`, **Users** → search the old address. Check under
+   **Identity provider links** that the account belongs to `<slug>`.
+3. Change **Email**, leave **Email verified** on, and save.
+
+**Do not delete the account** to have the next sign-in create it again. The
+new account has another `sub`, so the app makes a second, empty account
+instead of using the existing one.
+
+The old address stays the account's **username**, which Keycloak doesn't let
+an administrator edit. That matters only when the municipality later gives
+the old address to someone else: their first sign-in fails with
+`User with username … already exists`. Then turn on **Realm settings → Login →
+Edit username**, set the first account's username to its current address, and
+turn the setting off again.
+
+**Check**: the user signs in and lands in the municipality's hub, with the
+same prompts as before.
+
+## Find accounts with an address outside the domains
+
+Until the chart set the sync mode to IMPORT, an IdP could change the address
+of an existing account to any other. Such an address stays after the upgrade:
+a sign-in no longer corrects it. Run this once after that upgrade, and after
+removing a domain from an entry. It only reads: PostgreSQL refuses writes in
+the session.
+
+```sh
+secret() { scw secret version access-by-path secret-name="$1" secret-path=/potj revision=latest_enabled region=nl-ams project-id="$project_id" -o json | jq -r .data | base64 -d; }
+db=$(secret potj-keycloak-db)
+host=$(tofu -chdir=infra/envs/$env/platform output -json postgres | jq -r .host)
+
+kubectl run psql-check --rm -it --restart=Never --image=docker.io/library/postgres:17 \
+  --env=PGHOST="$host" --env=PGDATABASE=keycloak --env=PGSSLMODE=require \
+  --env=PGOPTIONS='-c default_transaction_read_only=on' \
+  --env=PGUSER="$(jq -r .username <<<"$db")" \
+  --env=PGPASSWORD="$(jq -r .password <<<"$db")" \
+  -- psql -P pager=off -c "
+    SELECT o.alias AS municipality, u.email, u.id AS account,
+           m.user_id IS NOT NULL AS member
+    FROM realm r
+    JOIN org o ON o.realm_id = r.id
+    JOIN user_entity u ON u.realm_id = r.id
+    LEFT JOIN user_group_membership m
+      ON m.user_id = u.id AND m.group_id = o.group_id
+    WHERE r.name = 'potj'
+      AND (m.user_id IS NOT NULL OR EXISTS (
+        SELECT FROM federated_identity f
+        WHERE f.user_id = u.id AND f.identity_provider = o.alias))
+      AND NOT EXISTS (
+        SELECT FROM org_domain d
+        WHERE d.org_id = o.id
+          AND lower(d.name) = lower(split_part(u.email, '@', 2)))
+    ORDER BY 1, 2;"
+```
+
+The output has personal data: don't paste it in an issue or pull request.
+For each account, ask the municipality what the address should be:
+
+- `member` is `t`: the account works in the app, with an address that is not
+  the municipality's. Correct it as in
+  [Change a user's e-mail address](#change-a-users-e-mail-address). If the
+  address belongs to another municipality, first find out how it got there.
+- `member` is `f`: an account from before Keycloak refused such a first
+  sign-in. It had this address (or none) from the start, and the app has
+  always refused it. It also keeps the real owner of the address from signing
+  in (`User with email … already exists`). Delete it; once the IdP sends the
+  right address, the next sign-in creates it as a member.
+
+**Check**: a second run gives no rows, or only accounts you decided to leave.
 
 ## If it fails
 

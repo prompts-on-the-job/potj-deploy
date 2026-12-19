@@ -14,11 +14,13 @@ metadata:
     app.kubernetes.io/component: keycloak
 data:
   {{- range $path, $_ := .Files.Glob "files/theme/**" }}
+  {{- if eq (include "potj-idm.loginThemeHas" (dict "path" $path "root" $)) "true" }}
   {{- $content := $.Files.Get $path }}
   {{- if hasSuffix ".properties" $path }}
   {{- $content = tpl $content $ }}
   {{- end }}
   {{ include "potj-idm.loginThemeKey" $path }}: |-
     {{- $content | nindent 4 }}
+  {{- end }}
   {{- end }}
 {{- end }}

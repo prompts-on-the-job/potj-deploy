@@ -10,7 +10,7 @@ layout in [infra/README.md](../../infra/README.md).
 | [Upgrade the applications](upgrade-apps.md) | A new prompts-on-the-job release or gomcp build |
 | [Change the embedding model](change-embedding-model.md) | The prompt search should use another model |
 | [Provision a new municipality](add-municipality.md) | A municipality signs up with its own identity provider |
-| [Update a municipality's identity provider](update-idp.md) | A new client secret, client ID, endpoint or scope for a municipality's IdP |
+| [Update a municipality's identity provider](update-idp.md) | A new client secret, client ID, endpoint or scope for a municipality's IdP, or a user's e-mail address changed |
 
 Every runbook starts with a summary (when, who, duration, impact), gives
 each step a **Check** to pass before going on, says where to **Stop**, and
