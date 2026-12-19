@@ -145,6 +145,8 @@ realm defaults, so keycloak-config-cli updates those instead of adding more. */}
 
 {{- /* Identity providers and organizations from the municipality list */}}
 {{- $idps := list }}
+{{- $idpMappers := list }}
+{{- $emailChecks := list }}
 {{- $orgs := list }}
 {{- range .Values.municipalities }}
 {{- $m := . }}
@@ -164,9 +166,11 @@ realm defaults, so keycloak-config-cli updates those instead of adding more. */}
 {{- if $m.idp }}
 {{- $idp := $m.idp }}
 {{- $type := $idp.type | default "oidc" }}
-{{- /* FORCE: e-mail and names are updated from the IdP on every sign-in, so
-the IdP stays the source of truth. */}}
-{{- $config := dict "hideOnLogin" "true" "syncMode" (ternary "FORCE" "IMPORT" $r.idpOnly) }}
+{{- /* IMPORT: Keycloak stores the e-mail address only when it creates the
+account. With FORCE it would take a changed address on every sign-in without
+checking its domain, while the account stays a member of the organization:
+one municipality's IdP could then give its users another's addresses. */}}
+{{- $config := dict "hideOnLogin" "true" "syncMode" "IMPORT" }}
 {{- if eq $type "oidc" }}
 {{- /* An unquoted numeric client ID (Zitadel's, for example) is read as a
 float and silently rounded: 402487783786086903 becomes 402487783786086900.
@@ -207,13 +211,56 @@ logoutUrl) or SAML settings go in idp.config. */}}
 {{- range $k, $v := ($idp.config | default dict) }}
 {{- $_ := set $config $k (toString $v) }}
 {{- end }}
+{{- if and $r.idpOnly (ne $config.syncMode "IMPORT") }}
+{{- fail (printf "municipality %q: idp.config.syncMode must be IMPORT (the default): with %q the IdP could change an account's e-mail address to one outside emailDomains" $m.slug $config.syncMode) }}
+{{- end }}
+{{- if and $r.idpOnly (not $m.emailDomains) }}
+{{- fail (printf "municipality %q: emailDomains must list at least one domain: without it nobody can sign in through its idp" $m.slug) }}
+{{- end }}
+{{- /* OIDC only: where a SAML IdP puts the e-mail address and the names
+differs per IdP, so there are no mappers (and no e-mail check) for it. */}}
+{{- if and $r.idpOnly (eq $type "oidc") }}
+{{- /* The e-mail check of the first sign-in (see "potj first sign-in"):
+the address the IdP sends also goes into an attribute of this municipality
+alone, whose pattern in the user profile allows only its emailDomains. The
+mappers to email and username make sure these hold the same, checked value:
+- an IdP can send one address in the ID token and another in userinfo, and
+  Keycloak and the mappers don't prefer the same one;
+- Keycloak would take preferred_username as the username, and an account whose
+  username is someone else's address keeps that person from signing in. */}}
+{{- $check := printf "idp-email-%s" $m.slug }}
+{{- $quoted := list }}
+{{- range $m.emailDomains }}
+{{- $quoted = append $quoted (regexQuoteMeta .) }}
+{{- end }}
+{{- $emailChecks = append $emailChecks (dict
+  "name" $check
+  "displayName" (printf "E-mail address from the IdP of %s" $m.slug)
+  "permissions" (dict "view" list "edit" list)
+  "multivalued" true
+  "validations" (dict "pattern" (dict "pattern" (printf `(?i)[^@\s]+@(%s)` (join "|" $quoted))))) }}
+{{- /* First and last name follow the IdP on every sign-in (FORCE). The e-mail
+address and the username must not: IMPORT, only when the account is created. */}}
+{{- range (list
+  (dict "attr" "firstName" "claim" "given_name" "sync" "FORCE")
+  (dict "attr" "lastName" "claim" "family_name" "sync" "FORCE")
+  (dict "attr" "email" "claim" "email" "sync" "IMPORT")
+  (dict "attr" "username" "claim" "email" "sync" "IMPORT")
+  (dict "attr" $check "claim" "email" "sync" "IMPORT")) }}
+{{- $idpMappers = append $idpMappers (dict
+  "name" .attr
+  "identityProviderAlias" $m.slug
+  "identityProviderMapper" "oidc-user-attribute-idp-mapper"
+  "config" (dict "syncMode" .sync "claim" .claim "user.attribute" .attr)) }}
+{{- end }}
+{{- end }}
 {{- $idps = append $idps (dict
   "alias" $m.slug
   "displayName" ($m.name | default $m.slug)
   "providerId" $type
   "enabled" (ne (toString $m.active) "false")
   "trustEmail" true
-  "firstBrokerLoginFlowAlias" (ternary "potj first broker login" "first broker login" $r.idpOnly)
+  "firstBrokerLoginFlowAlias" (ternary "potj first sign-in" "first broker login" $r.idpOnly)
   "config" $config) }}
 {{- $_ := set $org "identityProviders" (list (dict "alias" $m.slug)) }}
 {{- end }}
@@ -233,6 +280,9 @@ logoutUrl) or SAML settings go in idp.config. */}}
 {{- if $idps }}
 {{- $_ := set $realm "identityProviders" $idps }}
 {{- end }}
+{{- if $idpMappers }}
+{{- $_ := set $realm "identityProviderMappers" $idpMappers }}
+{{- end }}
 {{- if $orgs }}
 {{- $_ := set $realm "organizations" $orgs }}
 {{- end }}
@@ -242,7 +292,27 @@ logoutUrl) or SAML settings go in idp.config. */}}
 {{- /* Browser flow: an existing session, an IdP hint (kc_idp_hint), or the
 organization step: the user gives an e-mail address and is redirected to
 the IdP linked to its domain (autoRedirect). There is no password form; an
-address in no municipality's domain gets an error. */}}
+address in no municipality's domain gets an error.
+
+First broker login: before an account exists, the review step checks the
+IdP's data against the user profile. All well: no page, and the account is
+created in the same request. An e-mail address that is missing or outside the
+municipality's emailDomains: the review page, which the login theme shows as
+a refusal (idp-review-user-profile.ftl), and nothing is stored.
+- Keycloak's own check of the organization's domains is not enough: with
+  kc_idp_hint it takes the organization from the address itself, finds that
+  the IdP is not linked to that one, and accepts. Hence the idp-email-<slug>
+  attributes.
+- Submitting the review page, also by hand, would get past it: Keycloak
+  accepts wrong values there when the field is read-only. But then the flow
+  runs again from the top, with the review done, and the "refused" sub-flow
+  comes first. Without a submit the review is never done at that point.
+
+To change this flow, give it and everything in it new aliases.
+keycloak-config-cli replaces a changed flow by deleting it, and Keycloak
+refuses that while an IdP uses it: the import fails. Under a new alias the
+IdPs move over, and the next import removes the old flow (as it does with the
+earlier "potj first broker login"). */}}
 {{- $exec := dict "userSetupAllowed" false }}
 {{- $flows := list
   (dict "alias" "potj browser" "description" "Session, IdP hint or the municipality's IdP by e-mail domain; no passwords"
@@ -255,13 +325,23 @@ address in no municipality's domain gets an error. */}}
     "providerId" "basic-flow" "topLevel" false "builtIn" false
     "authenticationExecutions" (list
       (merge (dict "authenticator" "organization" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" false) $exec)))
-  (dict "alias" "potj first broker login" "description" "Account from the IdP's data: no profile review, no linking by password"
+  (dict "alias" "potj first sign-in" "description" "Account from the IdP's data, if its e-mail address is the municipality's: no linking by password"
     "providerId" "basic-flow" "topLevel" true "builtIn" false
     "authenticationExecutions" (list
-      (merge (dict "authenticator" "idp-review-profile" "authenticatorConfig" "potj review profile" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" false) $exec)
-      (merge (dict "authenticator" "idp-create-user-if-unique" "authenticatorConfig" "potj create unique user" "requirement" "REQUIRED" "priority" 20 "autheticatorFlow" false) $exec)
-      (merge (dict "flowAlias" "potj first broker login organization" "requirement" "CONDITIONAL" "priority" 30 "autheticatorFlow" true) $exec)))
-  (dict "alias" "potj first broker login organization" "description" "Make the new user a member of the IdP's organization"
+      (merge (dict "flowAlias" "potj first sign-in refused" "requirement" "CONDITIONAL" "priority" 5 "autheticatorFlow" true) $exec)
+      (merge (dict "flowAlias" "potj first sign-in review" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" true) $exec)
+      (merge (dict "authenticator" "idp-create-user-if-unique" "authenticatorConfig" "potj first sign-in create unique user" "requirement" "REQUIRED" "priority" 20 "autheticatorFlow" false) $exec)
+      (merge (dict "flowAlias" "potj first sign-in organization" "requirement" "CONDITIONAL" "priority" 30 "autheticatorFlow" true) $exec)))
+  (dict "alias" "potj first sign-in refused" "description" "Refuse who submits the review page"
+    "providerId" "basic-flow" "topLevel" false "builtIn" false
+    "authenticationExecutions" (list
+      (merge (dict "authenticator" "conditional-sub-flow-executed" "authenticatorConfig" "potj first sign-in review submitted" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" false) $exec)
+      (merge (dict "authenticator" "deny-access-authenticator" "requirement" "REQUIRED" "priority" 20 "autheticatorFlow" false) $exec)))
+  (dict "alias" "potj first sign-in review" "description" "Stop at an e-mail address that is missing or not the municipality's"
+    "providerId" "basic-flow" "topLevel" false "builtIn" false
+    "authenticationExecutions" (list
+      (merge (dict "authenticator" "idp-review-profile" "authenticatorConfig" "potj first sign-in review profile" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" false) $exec)))
+  (dict "alias" "potj first sign-in organization" "description" "Make the new user a member of the IdP's organization"
     "providerId" "basic-flow" "topLevel" false "builtIn" false
     "authenticationExecutions" (list
       (merge (dict "authenticator" "conditional-user-configured" "requirement" "REQUIRED" "priority" 10 "autheticatorFlow" false) $exec)
@@ -269,13 +349,17 @@ address in no municipality's domain gets an error. */}}
 }}
 {{- $_ := set $realm "authenticationFlows" $flows }}
 {{- $_ := set $realm "authenticatorConfig" (list
-  (dict "alias" "potj review profile" "config" (dict "update.profile.on.first.login" "off"))
-  (dict "alias" "potj create unique user" "config" (dict "require.password.update.after.registration" "false"))) }}
+  (dict "alias" "potj first sign-in review profile" "config" (dict "update.profile.on.first.login" "missing"))
+  (dict "alias" "potj first sign-in review submitted" "config" (dict "flow_to_check" "potj first sign-in review" "check_result" "executed"))
+  (dict "alias" "potj first sign-in create unique user" "config" (dict "require.password.update.after.registration" "false"))) }}
 {{- $_ := set $realm "browserFlow" "potj browser" }}
-{{- $_ := set $realm "firstBrokerLoginFlow" "potj first broker login" }}
+{{- $_ := set $realm "firstBrokerLoginFlow" "potj first sign-in" }}
 {{- /* User profile: e-mail and names come from the IdP. Names are optional
-(an IdP without them must not cause a form), and users can't edit what the
-IdP overwrites on the next sign-in. */}}
+(an IdP without them must not cause a form), and users can't edit any of
+them: the IdP overwrites the names on the next sign-in, and only an admin may
+change the e-mail address, which decides the municipality. What an IdP sends
+as username or name is not held to Keycloak's rules for typed ones: "O'Brien"
+or "Jansen (extern)" would end the first sign-in at the review page. */}}
 {{- $profile := .Files.Get "files/user-profile.json" | fromJson }}
 {{- $attrs := list }}
 {{- range $profile.attributes }}
@@ -283,12 +367,15 @@ IdP overwrites on the next sign-in. */}}
 {{- if has $a.name (list "firstName" "lastName") }}
 {{- $_ := unset $a "required" }}
 {{- end }}
+{{- if has $a.name (list "username" "firstName" "lastName") }}
+{{- $_ := set $a "validations" (dict "length" (dict "max" 255)) }}
+{{- end }}
 {{- if has $a.name (list "username" "email" "firstName" "lastName") }}
 {{- $_ := set $a "permissions" (dict "view" (list "admin" "user") "edit" (list "admin")) }}
 {{- end }}
 {{- $attrs = append $attrs $a }}
 {{- end }}
-{{- $_ := set $profile "attributes" $attrs }}
+{{- $_ := set $profile "attributes" (concat $attrs $emailChecks) }}
 {{- /* Keycloak keeps the user profile as a realm component; that is the form
 keycloak-config-cli imports. */}}
 {{- $components := $realm.components }}

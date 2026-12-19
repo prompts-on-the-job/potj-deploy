@@ -75,3 +75,12 @@ each key back at its path.
 {{- define "potj-idm.loginThemeKey" -}}
 {{- trimPrefix "files/theme/" . | replace "/" "__" }}
 {{- end }}
+
+{{/*
+Whether the login theme has this file ("path", with "root" for the values).
+The page that refuses a first sign-in replaces Keycloak's profile form, so it
+is only there with realm.idpOnly.
+*/}}
+{{- define "potj-idm.loginThemeHas" -}}
+{{- or .root.Values.realm.idpOnly (ne (base .path) "idp-review-user-profile.ftl") -}}
+{{- end -}}

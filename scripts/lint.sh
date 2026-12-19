@@ -78,6 +78,20 @@ if ! helm template x "${prod_idm[@]}" --set 'municipalities[0].idp.extraScopes[0
   exit 1
 fi
 echo "-- adds idp.extraScopes to the IdP's defaultScope"
+for mode in FORCE LEGACY; do
+  expect_fail "idp.config.syncMode ${mode} with idpOnly" "${prod_idm[@]}" \
+    --set "municipalities[0].idp.config.syncMode=${mode}"
+done
+expect_fail "an idp without emailDomains with idpOnly" "${prod_idm[@]}" \
+  --set-json 'municipalities[0].emailDomains=[]'
+# The first sign-in refuses an address outside the domains by this pattern.
+if ! helm template x "${prod_idm[@]}" \
+  --set-json 'municipalities[0].emailDomains=["a-b.example","c.example"]' \
+  | grep -qF '(?i)[^@\\s]+@(a-b\\.example|c\\.example)'; then
+  echo "emailDomains not in the e-mail check of the first sign-in" >&2
+  exit 1
+fi
+echo "-- checks the IdP's e-mail address against emailDomains"
 
 step "kubeconform (Kubernetes ${k8s_version})"
 schemas="${out}/schemas"
