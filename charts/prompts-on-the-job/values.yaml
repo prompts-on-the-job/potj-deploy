@@ -329,7 +329,7 @@ setup:
     # -- How long db-init waits for the database and the roles.
     waitSeconds: 900
 
-# -- The municipality list (environments/<env>/municipalities.yaml, passed
+# -- The municipality list (<env>/municipalities.yaml, passed
 # to both releases). Becomes the hubs (potj_hubs_sync).
 municipalities: []
 

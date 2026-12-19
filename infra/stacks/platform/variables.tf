@@ -84,12 +84,6 @@ variable "protect_secrets" {
   default = true
 }
 
-variable "idp_secret_names" {
-  description = "Secret Manager secrets for municipality IdP client secrets (clientSecretRef names); created empty."
-  type        = list(string)
-  default     = []
-}
-
 variable "llm_api_key" {
   type      = string
   sensitive = true

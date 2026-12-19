@@ -11,19 +11,11 @@
 {{- fail (printf "municipality slug %q is listed twice (or clashes after - -> _)" .slug) }}
 {{- end }}
 {{- $slugs = append $slugs $schema }}
-{{- /* An administrator from another domain could never sign in to this hub, or
-is a mistake that would give someone else's account the admin role. */}}
-{{- $domains := list }}
-{{- range .emailDomains }}
-{{- $domains = append $domains (. | trim | lower) }}
-{{- end }}
+{{- /* potj_hubs_sync skips an administrator outside the emailDomains. */}}
 {{- $slug := .slug }}
 {{- $seen := list }}
 {{- range .administrators }}
 {{- $address := . | trim | lower }}
-{{- if not (has ($address | splitList "@" | last) $domains) }}
-{{- fail (printf "municipality %q: administrator %q is not in one of its emailDomains" $slug .) }}
-{{- end }}
 {{- if has $address $seen }}
 {{- fail (printf "municipality %q: administrator %q is listed twice" $slug .) }}
 {{- end }}

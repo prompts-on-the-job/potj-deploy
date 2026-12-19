@@ -1,0 +1,11 @@
+module.apps.kubectl_manifest.external_secret["potj-valkey"]: Refreshing state... [id=/x]
+  # module.apps.helm_release.app will be updated in-place
+Plan: 0 to add, 1 to change, 0 to destroy.
+module.apps.helm_release.app: Modifying... [id=potj]
+module.apps.helm_release.app: Still modifying... [id=potj, 10s elapsed]
+module.apps.terraform_data.verify (local-exec): deployment "potj-web" successfully rolled out
+╷
+│ Error: something failed
+│ 
+╵
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.

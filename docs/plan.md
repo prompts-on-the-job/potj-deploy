@@ -85,7 +85,7 @@ potj-deploy/
 │   │   └── municipalities.yaml    # two test municipalities, §6.4
 │   └── production/
 │       ├── {gateway,idm,app}.example.yaml
-│       └── municipalities.yaml    # the onboarded municipalities, §6.4
+│       └── municipalities.example.yaml # the real lists are in a private repository, §6.4
 ├── scripts/
 │   ├── dev-up.sh                  # cluster-up (haven-container) → registry → operators → idm → app
 │   └── trust-ca.sh                # export haven-ca and trust it on the host
@@ -504,7 +504,8 @@ those changes go there, not in the new repo.
 Onboarding touches two systems: Keycloak (the municipality's IdM and how its
 users get the `organization` claim) and Kik-OS (the hub and its schema).
 Both are driven from one file per environment,
-`environments/<env>/municipalities.yaml`, passed to both releases:
+`<env>/municipalities.yaml` in the private repository
+`prompts-on-the-job/municipalities`, passed to both releases:
 
 ```yaml
 municipalities:

@@ -1,4 +1,0 @@
-# The onboarded municipalities (plan §6.4); see municipalities.example.yaml
-# in environments/production. Each clientSecretRef.name needs a matching
-# entry in idp_secret_names (infra/envs/production/platform/terraform.tfvars).
-municipalities: []

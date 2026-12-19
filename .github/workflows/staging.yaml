@@ -14,13 +14,17 @@ name: Staging
 #   staging.
 #
 # Only changes that affect a deploy start it (`paths`): charts/,
-# environments/, infra/, platform/ (Markdown aside), this workflow and
-# scripts/staging-apply.sh. For a PR GitHub compares the whole PR with its
+# environments/, infra/, platform/ (Markdown aside), this workflow and the
+# scripts it runs. For a PR GitHub compares the whole PR with its
 # base, so a PR touching none of these can't deploy or take staging over;
 # a manual run always deploys main.
 #
 # Secrets come from the GitHub environment `staging`: SCW_ACCESS_KEY,
-# SCW_SECRET_KEY (the staging CI key), STATE_PASSPHRASE, LLM_API_KEY.
+# SCW_SECRET_KEY (the staging CI key), STATE_PASSPHRASE, LLM_API_KEY, and
+# MUNICIPALITIES_DEPLOY_KEY, which reads the municipality list from the
+# private repository prompts-on-the-job/municipalities (its main). A change
+# there starts nothing: run this workflow by hand. The log is public, so the
+# list is masked and the planned values are left out.
 # Pull requests from forks get no secrets and a read-only token: labelling
 # one fails the run with an explanation, and it never holds staging.
 
@@ -34,6 +38,8 @@ on:
       - "platform/**"
       - ".github/workflows/staging.yaml"
       - "scripts/staging-apply.sh"
+      - "scripts/apply-output.sh"
+      - "scripts/mask-municipalities.py"
       - "!**/*.md"
   push:
     branches: [main]
@@ -44,6 +50,8 @@ on:
       - "platform/**"
       - ".github/workflows/staging.yaml"
       - "scripts/staging-apply.sh"
+      - "scripts/apply-output.sh"
+      - "scripts/mask-municipalities.py"
       - "!**/*.md"
   workflow_dispatch:
 
@@ -210,15 +218,29 @@ jobs:
       - uses: azure/setup-helm@v5.1.0
 
       - name: Check the credentials
+        env:
+          MUNICIPALITIES_DEPLOY_KEY: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
         run: |
           missing=""
-          for v in SCW_ACCESS_KEY SCW_SECRET_KEY TF_VAR_state_passphrase TF_VAR_llm_api_key; do
+          for v in SCW_ACCESS_KEY SCW_SECRET_KEY TF_VAR_state_passphrase TF_VAR_llm_api_key MUNICIPALITIES_DEPLOY_KEY; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing in the GitHub environment staging:$missing (secrets SCW_ACCESS_KEY, SCW_SECRET_KEY, STATE_PASSPHRASE, LLM_API_KEY)"
+            echo "::error::Missing in the GitHub environment staging:$missing (secrets SCW_ACCESS_KEY, SCW_SECRET_KEY, STATE_PASSPHRASE, LLM_API_KEY, MUNICIPALITIES_DEPLOY_KEY)"
             exit 1
           fi
+
+      - name: Check out the municipality lists
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: prompts-on-the-job/municipalities
+          ref: main
+          ssh-key: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
+          path: municipalities
+          persist-credentials: false
+
+      - name: Mask the municipality list
+        run: scripts/mask-municipalities.py municipalities/staging/municipalities.yaml
 
       - name: Apply platform
         run: scripts/staging-apply.sh platform

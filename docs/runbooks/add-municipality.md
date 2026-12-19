@@ -8,7 +8,9 @@
 | **Impact** | None for existing municipalities. The Keycloak realm and the app are reconfigured in place. |
 | **Result** | A hub (`org_<slug>` schema) in the app and a Keycloak organization that sends the municipality's e-mail domains to its own IdP |
 
-A municipality is one entry in `environments/<env>/municipalities.yaml`.
+A municipality is one entry in `<env>/municipalities.yaml` in the private
+repository
+[municipalities](https://github.com/prompts-on-the-job/municipalities).
 The same file drives both sides:
 
 - **Keycloak** (`potj-idm` release): the realm config Job creates an
@@ -36,7 +38,7 @@ organization alias, `organization` claim and schema name (`org_` + slug,
 - lower case letters, digits and `-`, for example `den-haag`;
 - usually the municipality's name without "Gemeente".
 
-**Check**: the slug is not in `environments/production/municipalities.yaml`
+**Check**: the slug is not in `production/municipalities.yaml`
 yet, and the team agrees on it.
 
 ## 2. Exchange details with the municipality
@@ -98,13 +100,16 @@ slug=den-haag     # from step 1
 
 ## 4. Change the configuration
 
-On a branch:
+The lists are in the private repository, checked out in `municipalities/`
+([infra/README.md](../../infra/README.md#municipality-lists)). On a branch
+there:
 
 ```sh
-git switch -c municipality-$slug
+git -C municipalities switch main && git -C municipalities pull
+git -C municipalities switch -c municipality-$slug
 ```
 
-1. Add the entry to `environments/$env/municipalities.yaml`:
+1. Add the entry to `municipalities/$env/municipalities.yaml`:
 
    ```yaml
    municipalities:
@@ -147,33 +152,31 @@ git switch -c municipality-$slug
    one ignores it without a message. The addresses get the admin role only
    while the hub has no administrator: see
    [Administrators](#administrators). Each must be in one of the entry's
-   `emailDomains`; CI and the deploy refuse any other.
+   `emailDomains`: CI refuses any other, and the setup Job skips it.
 
-2. Add the secret's name to `idp_secret_names` in the `settings` block of
-   `infra/envs/$env/platform/terraform.tfvars`:
+   OpenTofu creates the secret named in `clientSecretRef.name`; use
+   `idp-<slug>`.
 
-   ```hcl
-   idp_secret_names = ["idp-den-haag"]
+2. Check the list, with Helm and PyYAML installed:
+
+   ```sh
+   municipalities/scripts/check.sh .
    ```
 
-   The name must be the entry's `clientSecretRef.name`.
+**Check**: it accepts both lists.
 
-**Check**: both files mention the same `idp-<slug>`, and the plans below
-show nothing else changing.
-
-```sh
-tofu -chdir=infra/envs/$env/platform plan   # adds scaleway_secret "idp-<slug>" only
-```
-
-Commit, push and open a pull request with the municipality's name, slug
-and domains in the description. The client secret is not in it.
+Commit and push in `municipalities/`, and open a pull request there. The
+client secret is not in it. Have a second person review it: GitHub doesn't
+enforce that in that repository. Merge it before the next step, which reads
+its `main`.
 
 ## 5. Create the secret
 
-After review, apply `platform`. It creates the secret `idp-<slug>` in
-Secret Manager, without a value:
+After the merge, apply `platform`. It creates the secret `idp-<slug>` in
+Secret Manager, without a value, and should change nothing else:
 
 ```sh
+git -C municipalities switch main && git -C municipalities pull
 tofu -chdir=infra/envs/$env/platform apply
 ```
 
@@ -200,10 +203,11 @@ finds no Kubernetes Secret and fails (see [If it fails](#if-it-fails)).
 
 ## 6. Apply the apps
 
-Merge the pull request, then from an up-to-date `main`:
+From an up-to-date `main` of both repositories:
 
 ```sh
 git switch main && git pull
+git -C municipalities switch main && git -C municipalities pull
 tofu -chdir=infra/envs/$env/apps apply
 ```
 
@@ -327,6 +331,8 @@ kubectl -n potj logs job/potj-setup | grep -i "$slug"
   Nothing was changed. If that is right, remove the address from
   `administrators` to stop the warning; if not, an administrator gives the
   role in Admin.
+- **Not in one of its e-mail domains**: the address is skipped. Correct the
+  address, or add its domain to `emailDomains` if it is the municipality's.
 - **Not made administrator**: the Job could not safely give the role, for
   example because several accounts have the address, the account is
   inactive or has a password (the sign-in through the IdP can't be linked
@@ -347,7 +353,7 @@ the data is a separate decision, outside this runbook.
 
 - [ ] Slug agreed
 - [ ] Application registered in the municipality's IdP with the redirect URI
-- [ ] Entry and `idp_secret_names` merged
+- [ ] Entry reviewed and merged in the private repository
 - [ ] Client secret in Secret Manager, nowhere else
 - [ ] `apps` applied, `helm test` passed
 - [ ] Organization and IdP enabled in Keycloak

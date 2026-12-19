@@ -30,9 +30,11 @@ locals {
     c => sha1(join("", [for f in sort(fileset(dir, "**")) : filesha1("${dir}/${f}")]))
   }
 
-  media_claim         = "potj-media"
-  municipalities_file = "${local.env_dir}/municipalities.yaml"
-  municipalities      = try(yamldecode(file(local.municipalities_file)).municipalities, [])
+  media_claim = "potj-media"
+  # From the private repository, checked out in municipalities/ (infra/README.md).
+  # A missing or unreadable list must fail: an empty one deactivates every hub.
+  municipalities_file = "${local.repo_root}/municipalities/${var.env}/municipalities.yaml"
+  municipalities      = yamldecode(file(local.municipalities_file)).municipalities
   idp_secrets = {
     for m in local.municipalities : m.idp.clientSecretRef.name => m.idp.clientSecretRef.key
     if try(m.idp.clientSecretRef.name, null) != null

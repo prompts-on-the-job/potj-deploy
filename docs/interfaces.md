@@ -58,7 +58,9 @@ database; needs an allowed `Host`). Behind a proxy that sets
 ## Municipality list
 
 One file, passed to both the app release (hubs) and the idm release
-(Keycloak organizations). Unknown keys are ignored by each consumer.
+(Keycloak organizations). Those of staging and production are in the private
+repository `prompts-on-the-job/municipalities`. Unknown keys are ignored by
+each consumer.
 
 ```yaml
 municipalities:
@@ -98,8 +100,8 @@ a warning, on every run. Removing an address from the list revokes nothing.
 The idm release ignores the key.
 
 Every address must be in one of the entry's `emailDomains` (exactly: a
-subdomain needs its own entry). The app chart refuses any other, and
-`scripts/lint.sh` checks the lists of all environments in CI.
+subdomain needs its own entry). CI of the private repository refuses any
+other; `potj_hubs_sync` skips it with a warning.
 
 ## Identity
 
