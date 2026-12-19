@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Open psql on an environment's managed database, through a temporary pod in
+# the cluster. Read docs/runbooks/break-glass.md first.
+#
+# Usage: scripts/access-sql [--context NAME] [--write] [--role ROLE] [-- PSQL_ARGS...]
+#
+#   --context NAME  kubectl context (default: the current context)
+#   --write         allow changes; without it the session is read-only
+#   --role ROLE     database role:
+#                     mcp       application data, can only read (default)
+#                     app       application data, rows (default with --write)
+#                     admin     application data, owner: rows and schema
+#                     keycloak  Keycloak's database, owner
+#   -h, --help      show this help
+#
+# Examples:
+#   scripts/access-sql --context admin@potj-staging
+#   scripts/access-sql --context admin@potj-staging --write
+#   scripts/access-sql --context admin@potj-staging -- --csv -c 'SELECT 1' > out.csv
+#
+#   env: NAMESPACE (potj)
+#
+# The pod is deleted when psql ends, and Kubernetes stops it after an hour
+# in any case. Passwords stay in the cluster.
+set -euo pipefail
+
+die() { echo "access-sql: $*" >&2; exit 1; }
+usage_error() { echo "access-sql: $* (see --help)" >&2; exit 2; }
+say() { echo "$*" >&2; }
+
+namespace="${NAMESPACE:-potj}"
+context=""
+role=""
+write=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --context | --role)
+      [ -n "${2:-}" ] || usage_error "$1 needs a value"
+      if [ "$1" = --context ]; then context="$2"; else role="$2"; fi
+      shift 2
+      ;;
+    --context=?*) context="${1#*=}"; shift ;;
+    --role=?*) role="${1#*=}"; shift ;;
+    --write) write=1; shift ;;
+    -h | --help) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p;}' "$0"; exit 0 ;;
+    --) shift; break ;;
+    *) usage_error "unknown argument: $1" ;;
+  esac
+done
+# What is left in "$@" goes to psql.
+
+if [ -z "${role}" ]; then
+  if [ -n "${write}" ]; then role=app; else role=mcp; fi
+fi
+case "${role}" in
+  mcp)
+    [ -z "${write}" ] || usage_error "role mcp can't write: use --role app or admin"
+    secret=potj-db-mcp database=potj ;;
+  app) secret=potj-db-app database=potj ;;
+  admin) secret=potj-db-admin database=potj ;;
+  keycloak) secret=potj-keycloak-db database=keycloak ;;
+  *) usage_error "unknown role: ${role}" ;;
+esac
+if [ -n "${write}" ]; then mode="READ-WRITE" read_only=off; else mode="read-only" read_only=on; fi
+
+if [ -z "${context}" ]; then
+  context="$(kubectl config current-context)" || die "no current context: use --context"
+fi
+k() { kubectl --context "${context}" --namespace "${namespace}" "$@"; }
+
+# The db-init Job, kept after each release, has the database's address and an
+# image with psql.
+c='.spec.template.spec.containers[0]'
+settings="$(k get job potj-db-init -o jsonpath="{${c}.image} {${c}.env[?(@.name=='PGHOST')].value} {${c}.env[?(@.name=='PGPORT')].value}")" \
+  || die "can't read Job ${namespace}/potj-db-init in context ${context}"
+read -r image host port <<<"${settings}"
+[ -n "${port}" ] || die "Job ${namespace}/potj-db-init has no image, PGHOST or PGPORT"
+k get secret "${secret}" potj-db-ca -o name >/dev/null \
+  || die "a Secret for role ${role} is missing in context ${context}"
+
+user="$(id -un | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-30)"
+pod="break-glass-${user}-$(date +%H%M%S)-$$"
+
+cleanup() {
+  k delete pod "${pod}" --ignore-not-found --wait=false >/dev/null \
+    || say "Could not delete the pod: kubectl --context ${context} -n ${namespace} delete pod ${pod}"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+say "Context ${context}, database ${database}, role ${role}, ${mode}"
+say "Starting pod ${namespace}/${pod}"
+# The namespace enforces the "restricted" pod security standard.
+k create -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${pod}
+  labels:
+    app.kubernetes.io/name: break-glass
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 3600
+  terminationGracePeriodSeconds: 1
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: psql
+      image: "${image}"
+      command: [sleep, "3600"]
+      env:
+        - {name: PGHOST, value: "${host}"}
+        - {name: PGPORT, value: "${port}"}
+        - {name: PGDATABASE, value: "${database}"}
+        - {name: PGUSER, valueFrom: {secretKeyRef: {name: "${secret}", key: username}}}
+        - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: "${secret}", key: password}}}
+        - {name: PGSSLMODE, value: verify-full}
+        - {name: PGSSLROOTCERT, value: /etc/potj/db-ca/ca.crt}
+        - {name: PGAPPNAME, value: "${pod}"}
+        - {name: PGCONNECT_TIMEOUT, value: "10"}
+        - {name: PGOPTIONS, value: "-c default_transaction_read_only=${read_only}"}
+        - {name: PSQL_HISTORY, value: /dev/null}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+      resources:
+        requests: {cpu: 20m, memory: 32Mi}
+        limits: {memory: 128Mi}
+      volumeMounts:
+        - {name: db-ca, mountPath: /etc/potj/db-ca, readOnly: true}
+  volumes:
+    - name: db-ca
+      secret: {secretName: potj-db-ca}
+YAML
+if ! k wait --for=condition=Ready "pod/${pod}" --timeout=2m >/dev/null; then
+  k get events --field-selector "involvedObject.name=${pod}" >&2 || true
+  die "the pod did not start"
+fi
+
+# A terminal only when there is one, so output can be redirected.
+tty=()
+if [ -t 0 ] && [ -t 1 ]; then tty=(--tty); fi
+k exec --stdin ${tty[@]+"${tty[@]}"} "${pod}" -- psql "$@"

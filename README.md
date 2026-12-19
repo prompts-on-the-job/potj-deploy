@@ -39,6 +39,7 @@ scripts/
                         published images pulled and imported into k3d
   trust-ca.sh           trust the cluster CA on this machine
   e2e.sh                end-to-end checks (OIDC, MCP, gateway)
+  access-sql            break-glass psql session on the managed database
   lint.sh               the CI lint checks
 ```
 
