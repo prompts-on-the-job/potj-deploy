@@ -7,6 +7,7 @@ municipalities:
     name: Gemeente Leiden
     active: true
     emailDomains: [leiden.test]
+    administrators: [alice@leiden.test]
   - slug: utrecht
     name: Gemeente Utrecht
     active: true

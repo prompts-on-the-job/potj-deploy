@@ -189,6 +189,7 @@ municipalities:
     name: Gemeente Leiden
     active: true            # false: hub deactivated, organization disabled
     emailDomains: [leiden.nl]
+    administrators: [beheerder@leiden.nl] # optional: the hub's first administrators
     idp:
       type: oidc
       issuer: https://login.example/...

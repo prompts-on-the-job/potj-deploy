@@ -512,6 +512,7 @@ municipalities:
     name: Gemeente Leiden
     active: true
     emailDomains: [leiden.nl]     # routes sign-in to the right IdM
+    administrators: [beheerder@leiden.nl]  # the hub's first administrators
     idp:
       type: oidc                  # oidc | saml
       issuer: https://login.microsoftonline.com/<tenant>/v2.0

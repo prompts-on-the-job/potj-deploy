@@ -16,8 +16,9 @@ The same file drives both sides:
   provider. Users who enter an address in one of those domains are sent to
   that IdP; their tokens carry `organization: <slug>`.
 - **App** (`potj` release): the setup Job (`potj_hubs_sync`) creates the
-  hub and its schema `org_<slug>`, and grants `potj_app` and `potj_mcp`
-  access to it.
+  hub and its schema `org_<slug>`, grants `potj_app` and `potj_mcp`
+  access to it, and gives a hub without an administrator the entry's
+  `administrators`.
 
 The IdP client secret never goes into git. It lives in Secret Manager as
 `idp-<slug>`, and External Secrets copies it into the cluster for the
@@ -59,6 +60,10 @@ Ask back:
   sends is in one of these domains; with any other address the account is
   created without membership and the app refuses the sign-in. Ask whether
   every account in its IdP has such an address;
+- the e-mail addresses of the hub's **first administrators**: they manage
+  its members and roles in the app's Admin. Each must be the address the
+  IdP sends in the `email` claim (not an alias), in one of the domains
+  above, because the app recognises them by it at their first sign-in;
 - the **issuer** URL (in Entra ID:
   `https://login.microsoftonline.com/<tenant ID>/v2.0`);
 - the **client ID**;
@@ -74,9 +79,9 @@ Ask back:
     | jq '{authorization_endpoint, token_endpoint, jwks_uri, userinfo_endpoint, end_session_endpoint}'
   ```
 
-**Check**: you have the domains, issuer, client ID, endpoints and the
-secret, and the discovery document's `issuer` equals the issuer you were
-given.
+**Check**: you have the domains, administrators, issuer, client ID,
+endpoints and the secret, and the discovery document's `issuer` equals the
+issuer you were given.
 
 ## 3. Credentials
 
@@ -108,6 +113,7 @@ git switch -c municipality-$slug
        name: Gemeente Den Haag
        active: true
        emailDomains: [denhaag.nl]
+       administrators: [<address>]   # the hub's first administrators
        idp:
          type: oidc
          issuer: https://login.microsoftonline.com/<tenant ID>/v2.0
@@ -135,6 +141,13 @@ git switch -c municipality-$slug
    administrator says the application needs another scope (for one that
    releases groups or roles, say), add it to `extraScopes` with the exact
    name they give; it is asked for on top of the three, never instead.
+
+   `administrators` needs a prompts-on-the-job release newer than 0.12.1
+   (`kikos_image_tag` in `infra/envs/$env/apps/terraform.tfvars`); an older
+   one ignores it without a message. The addresses get the admin role only
+   while the hub has no administrator: see
+   [Administrators](#administrators). Each must be in one of the entry's
+   `emailDomains`; CI and the deploy refuse any other.
 
 2. Add the secret's name to `idp_secret_names` in the `settings` block of
    `infra/envs/$env/platform/terraform.tfvars`:
@@ -200,7 +213,8 @@ The plan creates the `idp-<slug>` ExternalSecret and updates the
 1. External Secrets creates the Kubernetes Secret `idp-<slug>`;
 2. the `potj-idm-config` Job adds the organization and its IdP to the
    realm;
-3. the `potj-setup` Job creates the hub and schema `org_<slug>`.
+3. the `potj-setup` Job creates the hub and schema `org_<slug>`, and the
+   accounts of its administrators.
 
 Watch it in a second terminal:
 
@@ -237,8 +251,10 @@ Then with a test user of the municipality:
 3. Connect an MCP client to `https://mcp.<domain>/mcp` with the same
    user, and list the prompts: only this municipality's prompts.
 
-**Check**: all three work. Tell the municipality it is live, and record
-the date and slug in the team's onboarding log.
+**Check**: all three work, and the log of the `potj-setup` Job has no
+warning about the administrators. Tell the municipality it is live, and
+that its administrators can sign in (they get no e-mail from the app).
+Record the date and slug in the team's onboarding log.
 
 ## If it fails
 
@@ -278,8 +294,46 @@ it again, this time as a member.
 hub is missing or inactive. Check the `potj-setup` log and that the
 entry has `active: true`.
 
+**An administrator signs in but has no admin role, or is refused**: look
+for a warning with their address in the `potj-setup` log, and see
+[Administrators](#administrators). Without a warning, compare the address
+in Keycloak (**Users** → the account) with the one in the entry: it must be
+the same.
+
 To back out, deactivate the municipality as below rather than removing
 its entry: that is the path the Jobs are built for.
+
+## Administrators
+
+The setup Job runs on every deploy. It gives the listed `administrators` the
+admin role when it creates the hub, or when the hub has no administrator. A
+hub that has one is left alone: from then on the municipality manages its
+administrators itself, in the app's **Admin → Members**.
+
+- **To add or remove one later**: an administrator of the hub does it in
+  Admin. Changing `administrators` has no effect on the roles.
+- **If the hub has no administrator left**: every listed address gets the
+  role at the next deploy, also one that had it before. Check the list, then
+  apply `apps`.
+
+Warnings about administrators are in the setup Job's log:
+
+```sh
+kubectl -n potj logs job/potj-setup | grep -i "$slug"
+```
+
+- **Listed as administrator, but is not one**: the hub has other
+  administrators, and this address lost the role or was listed later.
+  Nothing was changed. If that is right, remove the address from
+  `administrators` to stop the warning; if not, an administrator gives the
+  role in Admin.
+- **Not made administrator**: the Job could not safely give the role, for
+  example because several accounts have the address, the account is
+  inactive or has a password (the sign-in through the IdP can't be linked
+  to it then), the account signs in to another municipality, or it is the
+  platform's own `KIK_ADMIN_EMAIL`. The warning
+  says which. If the hub got another administrator, that one adds the
+  person in Admin; otherwise fix the cause, and the next deploy tries again.
 
 ## Deactivating a municipality
 
@@ -297,6 +351,7 @@ the data is a separate decision, outside this runbook.
 - [ ] Client secret in Secret Manager, nowhere else
 - [ ] `apps` applied, `helm test` passed
 - [ ] Organization and IdP enabled in Keycloak
+- [ ] No warnings about administrators in the `potj-setup` log
 - [ ] Test user signed in through the municipality's IdP and saw the hub
 - [ ] MCP shows only this municipality's prompts
 - [ ] Municipality told; onboarding logged

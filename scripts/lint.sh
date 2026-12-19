@@ -37,6 +37,15 @@ for entry in "${renders[@]}"; do
   helm template "potj-${name}" "${chart}" "${args[@]}" --namespace potj > "${out}/${name}.yaml"
 done
 
+# The real lists too, not only the ones rendered above: slugs, and
+# administrators in their municipality's emailDomains.
+step "municipality lists"
+for list in environments/*/municipalities*.yaml; do
+  echo "-- ${list}"
+  helm template x charts/prompts-on-the-job --values environments/local/app.yaml \
+    --values "${list}" --show-only templates/setup/municipalities.yaml >/dev/null
+done
+
 step "values.schema.json rejects what it must"
 expect_fail() {
   local what="$1"; shift
@@ -51,6 +60,29 @@ expect_fail "external mode without replicaHost" charts/prompts-on-the-job \
   -f environments/production/app.example.yaml --set postgresql.external.replicaHost=
 expect_fail "an invalid municipality slug" charts/prompts-on-the-job \
   -f environments/local/app.yaml --set 'municipalities[0].slug=Bad_Slug' --set 'municipalities[0].name=x'
+expect_fail "municipality administrators that are not a list" charts/prompts-on-the-job \
+  -f environments/local/app.yaml \
+  --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+  --set 'municipalities[0].administrators=a@example.org'
+for address in example.org a..b@example.org; do
+  expect_fail "administrator ${address}: not an e-mail address" charts/prompts-on-the-job \
+    -f environments/local/app.yaml \
+    --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+    --set 'municipalities[0].emailDomains[0]=example.org' \
+    --set "municipalities[0].administrators[0]=${address}"
+done
+expect_fail "an administrator listed twice" charts/prompts-on-the-job \
+  -f environments/local/app.yaml \
+  --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+  --set 'municipalities[0].emailDomains[0]=example.org' \
+  --set 'municipalities[0].administrators={a@example.org,A@example.org}'
+for address in a@other.example a@sub.example.org a@notexample.org; do
+  expect_fail "administrator ${address} outside emailDomains [example.org]" charts/prompts-on-the-job \
+    -f environments/local/app.yaml \
+    --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+    --set 'municipalities[0].emailDomains[0]=example.org' \
+    --set "municipalities[0].administrators[0]=${address}"
+done
 expect_fail "gateway without a GatewayClass" charts/potj-gateway --set domain=example.org
 prod_idm=(charts/potj-idm -f environments/production/idm.example.yaml
   -f environments/production/municipalities.example.yaml)
