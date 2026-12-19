@@ -31,6 +31,20 @@ Requirements: OpenTofu ≥ 1.11, `kubectl` and `helm` on the `PATH` (the
 | `TF_VAR_state_passphrase` | State encryption; one passphrase per environment, kept in the password manager and the GitHub environment |
 | `TF_VAR_llm_api_key` | `platform`: written to Secret Manager write-only, never stored in the state |
 
+## Municipality lists
+
+The lists of staging and production are in the private repository
+[municipalities](https://github.com/prompts-on-the-job/municipalities).
+`platform` and `apps` read them from `municipalities/<env>/` in this
+checkout, which git ignores. Get them before planning, and `git pull` there
+before every apply:
+
+```sh
+git clone git@github.com:prompts-on-the-job/municipalities.git municipalities
+```
+
+Without the list `plan` fails. Never commit values from it here.
+
 ## Runbooks
 
 [docs/runbooks](../docs/runbooks/README.md) has the procedures:
@@ -80,7 +94,7 @@ deploys to it:
 - **Forks:** PRs from forks are refused: they get no credentials.
 - **Only deploy-relevant changes:** the workflow starts only for changes
   under `charts/`, `environments/`, `infra/` or `platform/` (Markdown
-  aside), to the workflow itself or to `scripts/staging-apply.sh`. For a
+  aside), to the workflow itself or to the scripts it runs. For a
   PR, GitHub compares the whole PR with its base branch: a PR that
   touches none of these can't deploy or take staging over. A manual run
   always deploys `main`.
@@ -88,10 +102,13 @@ deploys to it:
 Each deploy applies `platform`, copies the images named in
 `envs/staging/apps/terraform.tfvars` into the staging registry when they
 aren't there, then applies `addons` and `apps`
-(`scripts/staging-apply.sh`). The deploy logs are public, like the
-repository; OpenTofu hides sensitive values. Secrets come from the GitHub
+(`scripts/staging-apply.sh`), with the list on `main` of the private
+repository. A change to the list doesn't start a deploy: run the workflow by
+hand. The deploy logs are public, like the repository: they show which
+resources change but not the planned values (`scripts/apply-output.sh`), and
+the values of the list are masked. Secrets come from the GitHub
 environment `staging`: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
-`STATE_PASSPHRASE` and `LLM_API_KEY`.
+`STATE_PASSPHRASE`, `LLM_API_KEY` and `MUNICIPALITIES_DEPLOY_KEY`.
 
 From a workstation, with the credentials of
 [setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment):

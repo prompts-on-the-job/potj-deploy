@@ -131,7 +131,12 @@ module "secrets" {
   secrets   = local.secrets
   names     = toset(nonsensitive(keys(local.secrets)))
   protected = var.protect_secrets ? ["potj-os-secret-key"] : []
-  empty     = toset([for slug in var.idp_secret_names : slug])
+  # The municipalities' IdP client secrets, from the private list (see
+  # stacks/apps): created empty, a person writes the value.
+  empty = toset([
+    for m in yamldecode(file("${path.module}/../../../municipalities/${var.env}/municipalities.yaml")).municipalities :
+    m.idp.clientSecretRef.name if try(m.idp.clientSecretRef.name, null) != null
+  ])
 }
 
 # Supplied: the LLM API key, write-only so it never enters the state.

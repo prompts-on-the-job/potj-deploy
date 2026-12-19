@@ -51,6 +51,20 @@ expect_fail "external mode without replicaHost" charts/prompts-on-the-job \
   -f environments/production/app.example.yaml --set postgresql.external.replicaHost=
 expect_fail "an invalid municipality slug" charts/prompts-on-the-job \
   -f environments/local/app.yaml --set 'municipalities[0].slug=Bad_Slug' --set 'municipalities[0].name=x'
+expect_fail "municipality administrators that are not a list" charts/prompts-on-the-job \
+  -f environments/local/app.yaml \
+  --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+  --set 'municipalities[0].administrators=a@example.org'
+for address in example.org a..b@example.org; do
+  expect_fail "administrator ${address}: not an e-mail address" charts/prompts-on-the-job \
+    -f environments/local/app.yaml \
+    --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+    --set "municipalities[0].administrators[0]=${address}"
+done
+expect_fail "an administrator listed twice" charts/prompts-on-the-job \
+  -f environments/local/app.yaml \
+  --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
+  --set 'municipalities[0].administrators={a@example.org,A@example.org}'
 expect_fail "gateway without a GatewayClass" charts/potj-gateway --set domain=example.org
 prod_idm=(charts/potj-idm -f environments/production/idm.example.yaml
   -f environments/production/municipalities.example.yaml)
@@ -90,6 +104,14 @@ kubeconform -strict -summary \
   -schema-location "${schemas}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
   "${out}"/*.yaml
+
+step "the apply output in CI leaves the plan out"
+shown="$(scripts/apply-output.sh < scripts/testdata/apply.log)"
+if grep -q 'secret-value' <<<"${shown}"; then
+  echo "scripts/apply-output.sh shows values from the plan" >&2
+  exit 1
+fi
+diff scripts/testdata/apply.shown.log - <<<"${shown}"
 
 step "shellcheck"
 shellcheck scripts/*.sh platform/*/install.sh

@@ -197,7 +197,7 @@ local:
       password: test
       organization: utrecht
 
-# -- The municipality list (environments/<env>/municipalities.yaml, passed
+# -- The municipality list (<env>/municipalities.yaml, passed
 # to both releases). Each becomes a Keycloak organization (alias = slug).
 municipalities: []
 

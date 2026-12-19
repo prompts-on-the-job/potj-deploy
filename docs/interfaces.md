@@ -58,7 +58,9 @@ database; needs an allowed `Host`). Behind a proxy that sets
 ## Municipality list
 
 One file, passed to both the app release (hubs) and the idm release
-(Keycloak organizations). Unknown keys are ignored by each consumer.
+(Keycloak organizations). Those of staging and production are in the private
+repository `prompts-on-the-job/municipalities`. Unknown keys are ignored by
+each consumer.
 
 ```yaml
 municipalities:
@@ -66,6 +68,7 @@ municipalities:
     name: Gemeente Leiden
     active: true            # false: hub deactivated, organization disabled
     emailDomains: [leiden.nl]
+    administrators: [beheerder@leiden.nl]  # optional: the hub's first administrators (app only)
     idp:                    # optional locally (test users live in the realm)
       type: oidc
       issuer: https://login.example/...
@@ -77,6 +80,28 @@ municipalities:
 migrates their schemas, updates names, sets `is_active` from `active`, and
 deactivates hubs missing from the list. It never drops a schema. It is
 idempotent. Hub schema name: `org_` + slug with `-` → `_`.
+
+`administrators` (from the first prompts-on-the-job release after 0.12.1;
+older ones ignore it) is a list of e-mail addresses. When `potj_hubs_sync`
+creates the hub, or finds it without an administrator, it does this for each
+address:
+
+- makes an account without a usable password when there is none, and gives
+  it the hub's admin role. kik-oidc links the account at the first sign-in
+  whose verified `email` claim is that address, so it must be the address
+  the IdP sends, in one of the `emailDomains`. No e-mail is sent;
+- gives an existing account that role, unless kik-oidc could not link the
+  account or its membership is not active: then it logs a warning and
+  skips the address.
+
+A hub that has an administrator is left alone. A listed address that is not
+one of them (the role was removed, or the address was listed later) only logs
+a warning, on every run. Removing an address from the list revokes nothing.
+The idm release ignores the key.
+
+Every address must be in one of the entry's `emailDomains` (exactly: a
+subdomain needs its own entry). CI of the private repository refuses any
+other; `potj_hubs_sync` skips it with a warning.
 
 ## Identity
 

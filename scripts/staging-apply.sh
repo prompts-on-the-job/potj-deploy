@@ -4,6 +4,8 @@
 # credentials of docs/runbooks/setup.md step 8 and env=staging).
 #
 # Usage: scripts/staging-apply.sh platform|addons|apps
+# Needs the private municipality lists in municipalities/ (infra/README.md).
+# In GitHub Actions, whose logs are public, the planned values are left out.
 #   Writes the stage's result to $GITHUB_STEP_SUMMARY when set.
 set -euo pipefail
 
@@ -22,9 +24,11 @@ trap 'rm -f "${log}"' EXIT
 export GRAFANA_HTTP_HEADERS="{\"X-Auth-Token\": \"${SCW_SECRET_KEY:?}\"}"
 
 tofu -chdir="${dir}" init -input=false -no-color >/dev/null
+show=(cat)
+[ -z "${GITHUB_ACTIONS:-}" ] || show=("${root}/scripts/apply-output.sh")
 status=0
 tofu -chdir="${dir}" apply -auto-approve -input=false -no-color -lock-timeout=10m 2>&1 \
-  | tee "${log}" || status=$?
+  | tee "${log}" | "${show[@]}" || status=$?
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {

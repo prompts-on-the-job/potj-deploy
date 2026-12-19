@@ -5,6 +5,8 @@ municipalities:
     name: Gemeente Voorbeeld
     active: true
     emailDomains: [voorbeeld.nl]
+    # First administrators of the hub, as the IdP sends their addresses.
+    administrators: [beheerder@voorbeeld.nl]
     idp:
       type: oidc
       issuer: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0

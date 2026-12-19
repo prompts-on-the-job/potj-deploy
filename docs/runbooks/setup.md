@@ -202,13 +202,23 @@ Create two environments in the repository settings, `production` and
 | `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | The environment's CI key from step 5 |
 | `STATE_PASSPHRASE` | The environment's passphrase from step 2 |
 | `LLM_API_KEY` | The language model key |
+| `MUNICIPALITIES_DEPLOY_KEY` (`staging` only) | The private half of a read-only deploy key of the private repository `prompts-on-the-job/municipalities` |
+
+Make the deploy key on a workstation, and delete the files afterwards:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C potj-deploy-staging -f municipalities-key
+gh repo deploy-key add municipalities-key.pub -R prompts-on-the-job/municipalities --title potj-deploy-staging
+gh secret set MUNICIPALITIES_DEPLOY_KEY -R prompts-on-the-job/potj-deploy --env staging < municipalities-key
+rm municipalities-key municipalities-key.pub
+```
 
 Give `production` required reviewers. The staging workflow
 (`.github/workflows/staging.yaml`, infra/README.md "Staging") uses the
 `staging` secrets; production is applied from a workstation as below, with
 the same values.
 
-**Check**: both environments list four secrets.
+**Check**: `production` lists four secrets, `staging` five.
 
 ## 8. Credentials for the environment
 
@@ -243,6 +253,9 @@ scw secret secret list region=nl-ams project-id=$project_id -o json | jq -r '.[]
 lists `eso-credentials`, `registry-pull` and `smtp-credentials`.
 
 ## 9. Platform
+
+Get the municipality lists first
+([infra/README.md](../../infra/README.md#municipality-lists)).
 
 ```sh
 tofu -chdir=infra/envs/$env/platform init

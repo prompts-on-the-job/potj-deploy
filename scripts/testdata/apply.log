@@ -1,0 +1,36 @@
+module.apps.kubectl_manifest.external_secret["potj-valkey"]: Refreshing state... [id=/x]
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+
+OpenTofu will perform the following actions:
+
+  # module.apps.helm_release.app will be updated in-place
+  ~ resource "helm_release" "app" {
+      ~ metadata = {
+          ~ values = jsonencode(
+                {
+                  - emailDomains = ["secret-value.example"]
+                }
+            ) -> (known after apply)
+        }
+      ~ values   = [
+            <<-EOT
+                municipalities:
+                  - name: secret-value
+            EOT,
+        ]
+        # (3 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+module.apps.helm_release.app: Modifying... [id=potj]
+module.apps.helm_release.app: Still modifying... [id=potj, 10s elapsed]
+module.apps.terraform_data.verify (local-exec): deployment "potj-web" successfully rolled out
+╷
+│ Error: something failed
+│ 
+╵
+
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.

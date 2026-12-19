@@ -99,7 +99,7 @@ resource "helm_release" "potj" {
   chart           = local.charts["prompts-on-the-job"]
   values          = [
     file("${local.env_dir}/app.yaml"),
-    file("${local.env_dir}/municipalities.yaml"),
+    file(local.municipalities_file),    # from the private repository
     yamlencode(local.platform_values),   # endpoints from the platform outputs
   ]
   wait            = false   # see below
@@ -121,10 +121,10 @@ Known limitations, and how they are handled:
 | Values in state are plain text | The charts take all secrets from `existingSecret`s that ESO creates, so the values hold no secrets. Where one is needed, `set_wo` (write-only, OpenTofu ≥ 1.11) keeps it out of state. State encryption is on anyway. |
 | An interrupted apply leaves the release `pending-upgrade` | Runbook: `helm rollback` (or `helm history` + delete the pending release Secret), then re-apply. CI runs applies with a concurrency lock per environment. |
 
-Onboarding a municipality becomes: the pull request edits
-`environments/production/municipalities.yaml`; `tofu plan` on the pull
-request shows the changed values for `potj` and `potj-idm`; merge runs
-`tofu apply` for `apps`.
+Onboarding a municipality becomes: a pull request edits
+`production/municipalities.yaml` in the private repository
+`prompts-on-the-job/municipalities`; after the merge, `tofu plan` shows the
+changed values for `potj` and `potj-idm`, and `tofu apply` applies them.
 
 ## 3. Repository layout
 

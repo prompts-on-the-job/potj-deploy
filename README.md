@@ -179,8 +179,9 @@ Start from `environments/production/*.example.yaml`.
 
 ## Onboarding a municipality
 
-One pull request changes `environments/<env>/municipalities.yaml` (plus the
-IdP client Secret, created out of git). On Scaleway, follow the runbook
+One pull request changes `<env>/municipalities.yaml` in the private repository
+[municipalities](https://github.com/prompts-on-the-job/municipalities)
+(plus the IdP client Secret, created out of git). On Scaleway, follow the runbook
 [Provision a new municipality](docs/runbooks/add-municipality.md).
 
 ```yaml
@@ -189,6 +190,7 @@ municipalities:
     name: Gemeente Leiden
     active: true            # false: hub deactivated, organization disabled
     emailDomains: [leiden.nl]
+    administrators: [beheerder@leiden.nl] # optional: the hub's first administrators
     idp:
       type: oidc
       issuer: https://login.example/...
@@ -205,9 +207,9 @@ Then upgrade both releases, hubs first:
 
 ```sh
 helm upgrade potj charts/prompts-on-the-job -n potj \
-  -f environments/<env>/app.yaml -f environments/<env>/municipalities.yaml
+  -f environments/<env>/app.yaml -f municipalities/<env>/municipalities.yaml
 helm upgrade potj-idm charts/potj-idm -n potj \
-  -f environments/<env>/idm.yaml -f environments/<env>/municipalities.yaml
+  -f environments/<env>/idm.yaml -f municipalities/<env>/municipalities.yaml
 ```
 
 The app's pre-upgrade setup Job creates and migrates the hub; the idm's

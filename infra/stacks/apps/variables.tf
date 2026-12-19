@@ -1,5 +1,5 @@
 variable "env" {
-  description = "Selects environments/<env>/{gateway,idm,app,municipalities}.yaml."
+  description = "Selects environments/<env>/{gateway,idm,app}.yaml and municipalities/<env>/municipalities.yaml."
   type        = string
 }
 

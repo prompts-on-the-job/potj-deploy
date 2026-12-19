@@ -16,7 +16,7 @@ upgraded. Each change below ends with that Job.
 | What changes | Where it lives | Section |
 | --- | --- | --- |
 | Client secret | Secret Manager `idp-<slug>` → ExternalSecret → Kubernetes Secret | [1](#1-rotate-the-client-secret) |
-| Client ID, issuer, endpoints, `extraScopes`, e-mail domains | `environments/<env>/municipalities.yaml` | [2](#2-change-settings-in-git) |
+| Client ID, issuer, endpoints, `extraScopes`, e-mail domains | `<env>/municipalities.yaml` in the private repository `municipalities` | [2](#2-change-settings-in-git) |
 | Both (a new application in the IdP) | Both | 2, with the secret from 1 written before the apply |
 
 **Time it with the municipality.** An IdP usually lets the old and the
@@ -113,10 +113,13 @@ The secret is not in git, so there is no pull request.
 
 For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
 
-1. On a branch, change the entry in `environments/$env/municipalities.yaml`:
+1. On a branch of the private repository, checked out in `municipalities/`
+   ([infra/README.md](../../infra/README.md#municipality-lists)), change the
+   entry in `municipalities/$env/municipalities.yaml`:
 
    ```sh
-   git switch -c idp-$slug
+   git -C municipalities switch main && git -C municipalities pull
+   git -C municipalities switch -c idp-$slug
    ```
 
    The rules of [Provision a new municipality, step 4](add-municipality.md#4-change-the-configuration)
@@ -131,13 +134,15 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
 2. If the IdP gives a new client secret too, write it now, as in section
    1, steps 1 and 2: the apply below reads the Kubernetes Secret.
 
-3. Commit, push and open a pull request. Say in the description what
+3. Commit, push and open a pull request there. Say in the description what
    changes on the municipality's side and when.
 
-4. After review, merge and apply from an up-to-date `main`:
+4. After review, merge and apply from an up-to-date `main` of both
+   repositories:
 
    ```sh
    git switch main && git pull
+   git -C municipalities switch main && git -C municipalities pull
    tofu -chdir=infra/envs/$env/apps apply
    ```
 

@@ -14,7 +14,4 @@ settings = {
   postgres_read_replica = false           # full profile: true
   tem_domain            = true
   protect_secrets       = true
-  # Secret Manager secrets for municipality IdP client secrets; must match
-  # clientSecretRef.name in environments/production/municipalities.yaml.
-  idp_secret_names = []
 }

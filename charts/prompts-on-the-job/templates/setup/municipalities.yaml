@@ -11,6 +11,16 @@
 {{- fail (printf "municipality slug %q is listed twice (or clashes after - -> _)" .slug) }}
 {{- end }}
 {{- $slugs = append $slugs $schema }}
+{{- /* potj_hubs_sync skips an administrator outside the emailDomains. */}}
+{{- $slug := .slug }}
+{{- $seen := list }}
+{{- range .administrators }}
+{{- $address := . | trim | lower }}
+{{- if has $address $seen }}
+{{- fail (printf "municipality %q: administrator %q is listed twice" $slug .) }}
+{{- end }}
+{{- $seen = append $seen $address }}
+{{- end }}
 {{- end }}
 # The municipality list for potj_hubs_sync. A hook resource, so the
 # pre-upgrade setup Job sees the new list (normal resources are only

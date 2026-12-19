@@ -2,6 +2,9 @@
 *.tgz
 charts/*/charts/
 
+# The private checkout of prompts-on-the-job/municipalities (infra/README.md)
+/municipalities/
+
 # Local overrides and secrets
 *.local.yaml
 .env

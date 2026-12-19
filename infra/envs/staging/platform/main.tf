@@ -54,7 +54,6 @@ module "platform" {
   dns_zone                   = var.settings.dns_zone
   tem_domain                 = try(var.settings.tem_domain, false)
   protect_secrets            = try(var.settings.protect_secrets, true)
-  idp_secret_names           = try(var.settings.idp_secret_names, [])
   llm_api_key                = var.llm_api_key
   llm_api_key_version        = var.llm_api_key_version
 }
