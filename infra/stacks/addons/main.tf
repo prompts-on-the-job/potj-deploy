@@ -221,7 +221,7 @@ resource "kustomization_resource" "keycloak_operator" {
   depends_on = [kubernetes_namespace_v1.keycloak_operator, kustomization_resource.keycloak_operator_crds]
 }
 
-# --- Alloy: gomcp's metrics and every pod's log to Cockpit (also Haven's log aggregation) ---
+# --- Alloy: the metrics of gomcp and the web pods, and every pod's log, to Cockpit (also Haven's log aggregation) ---
 
 locals {
   alloy_config = join("\n", [
@@ -299,6 +299,8 @@ resource "helm_release" "alloy" {
       configMap       = { content = local.alloy_config }
       storagePath     = "/var/lib/alloy/data"
       enableReporting = false
+      # OTLP over HTTP: the web pods push their metrics here (metrics.alloy).
+      extraPorts = [{ name = "otlp-http", port = 4318, targetPort = 4318, protocol = "TCP" }]
       securityContext = {
         allowPrivilegeEscalation = false
         readOnlyRootFilesystem   = true
@@ -321,9 +323,21 @@ resource "helm_release" "alloy" {
       rules        = [{ apiGroups = [""], resources = ["pods"], verbs = ["get", "list", "watch"] }]
       clusterRules = [{ apiGroups = [""], resources = ["pods/log"], verbs = ["get"] }]
     }
-    # Nothing needs to reach Alloy, other than the kubelet's probe.
-    service       = { enabled = false }
-    networkPolicy = { enabled = true, policyTypes = ["Ingress"], ingress = [] }
+    # http://alloy.monitoring.svc.cluster.local:4318. The chart always adds
+    # Alloy's own port (12345) to the Service; the network policy keeps it closed.
+    service = { enabled = true }
+    # Only the web pods reach Alloy, on the OTLP port; and the kubelet's probe.
+    networkPolicy = {
+      enabled     = true
+      policyTypes = ["Ingress"]
+      ingress = [{
+        from = [{
+          namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = var.app_namespace } }
+          podSelector       = { matchLabels = { "app.kubernetes.io/component" = "web" } }
+        }]
+        ports = [{ port = 4318, protocol = "TCP" }]
+      }]
+    }
   })]
   depends_on = [kubectl_manifest.cockpit_token, kubernetes_namespace_v1.app]
 }

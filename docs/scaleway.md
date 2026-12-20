@@ -45,7 +45,7 @@ flowchart TB
 | DNS | — | Scaleway Domains & DNS, records in OpenTofu |
 | Images | ghcr.io | Scaleway Container Registry `nl-ams` (private namespace) |
 | Mail | SMTP relay | Transactional Email (TEM), fr-par only |
-| Logs / metrics | Loki | Cockpit: Scaleway-side metrics, and Alloy pushes gomcp's metrics and every pod's log (§4.4); Alloy is also the Haven log aggregation |
+| Logs / metrics | Loki | Cockpit: Scaleway-side metrics, and Alloy pushes the metrics of gomcp and the web app and every pod's log (§4.4); Alloy is also the Haven log aggregation |
 
 ## 2. Everything from OpenTofu
 
@@ -377,8 +377,27 @@ project's Cockpit: Grafana → Explore, for example
 `sum by (potj_organization) (increase(potj_mcp_requests_total[1d]))`. So
 Cockpit also holds the organizations' slugs.
 
-- The dashboard "MCP server" is in the folder "Prompts on the Job" of that
-  Grafana. The `addons` stage installs every
+The web pods are not scraped: they push their metrics to the same Alloy
+every minute, with OTLP over HTTP on port 4318, and Alloy pushes them on to
+the same data source, with `job="potj-web"` and the pod's name as
+`instance`. The metrics are in
+[interfaces.md](interfaces.md#metrics). Only the usage counters
+(`kik_os_*_total`) have the hub; latency and errors are for all hubs
+together, because a histogram per hub would cost a dozen series each.
+
+- The `apps` stage turns this on with `web.otlp.endpoint`
+  (`http://alloy.monitoring.svc.cluster.local:4318`) and
+  `networkPolicy.egress.otlp`. The network policy of Alloy only lets the web
+  pods in, and only on that port.
+- A push has no `up`. `count(target_info{job="potj-web"})` is the number of
+  pods that sent something in the last 5 minutes.
+- While Alloy is away nothing is lost but detail: the counters are
+  cumulative, so the next push has the total. What a pod counted since its
+  last push is lost when it is killed.
+- `increase()` misses the first value of a new series, so one single error
+  after a pod started can be missing from a dashboard.
+- The dashboards "MCP server" and "Web app" are in the folder "Prompts on the
+  Job" of that Grafana. The `addons` stage installs every
   `infra/stacks/addons/dashboards/*.json`. To change one: edit it in Grafana,
   export the JSON (without "Export for sharing externally") and commit it.
   The next apply replaces what was only changed in Grafana.
@@ -677,8 +696,8 @@ redesign.
 | Object Storage, Container Registry, Secret Manager | state, file backups, ~10 GB images, ~25 secrets | ~2 |
 | DNS | External zone for `promptsonthejob.nl` ⁴ | 5.11 |
 | Transactional Email | Free tier | ~0 |
-| Cockpit | Scaleway-side metrics are free; those of gomcp cost €0.15 per million samples ⁶, the logs of `potj` €0.35 per GB | ~1–5 + logs |
-| **Total** | | **≈ €215** (+ €5 for the staging zone) |
+| Cockpit | Scaleway-side metrics are free; those of gomcp (~1–5) and of two web pods (~13–20) cost €0.15 per million samples ⁶, the logs of `potj` €0.35 per GB | ~14–25 + logs |
+| **Total** | | **≈ €230** (+ €5 for the staging zone) |
 
 What the MVP profile gives up, compared with §4–§6:
 
@@ -716,7 +735,8 @@ had, use a `POP2-2C-8G` (`node_type_overrides`, ≈ €10 a month more).
 | PostgreSQL `DB-PLAY2-NANO` + 20 GB | ≈ 34.5 |
 | File Storage 25 GB | 4.0 |
 | Registry, secrets, state, DNS zone | ≈ 7 |
-| **Total** | **≈ 111** |
+| Cockpit: metrics of one web pod (§13.1) | ≈ 7–10 |
+| **Total** | **≈ 120** |
 
 Considered (December 2026), with what staging costs while idle and how long
 until it is ready for a test:
@@ -724,7 +744,7 @@ until it is ready for a test:
 | Option | €/month idle | Ready in |
 | --- | ---: | --- |
 | Destroy everything, create for a test (until December 2026) | ≈ 6 | 30–45 min, more when a new cluster's API is slow |
-| **One node, always on** (chosen) | ≈ 111 | 0 |
+| **One node, always on** (chosen) | ≈ 120 | 0 |
 | One node, parked: apps scaled to 0, LB removed | ≈ 91–94 | ≈ 5 min |
 | One node, deep park: also the database deleted | ≈ 57–60 | ≈ 15–20 min, fresh data |
 | Database in the cluster (CloudNativePG) instead of managed | ≈ 78 running | 0 |
@@ -767,7 +787,7 @@ affinity in `kube-system`).
 | `POP2-2C-8G` nodes | +31 |
 
 Production on the full profile (with Valkey in the cluster) is
-≈ €490–530; staging on one node adds ≈ €111 (§13.2).
+≈ €490–530; staging on one node adds ≈ €120 (§13.2).
 
 Notes:
 
@@ -788,4 +808,7 @@ Notes:
    standby, read replica, or both) is not documented; hence the range.
 6. One series scraped every minute is about 44,000 samples a month. An idle
    gomcp has about 180 series (€1.20); every tool in use, and every
-   organization, adds more. 1,000 series cost about €6.50.
+   organization, adds more. 1,000 series cost about €6.50. A web pod is
+   estimated at 1,000–1,500 series (€6.50–10), not measured yet: most are
+   the histogram of the pages, with a dozen series for every route, method
+   and status in use. `count({job="potj-web"})` gives the real number.

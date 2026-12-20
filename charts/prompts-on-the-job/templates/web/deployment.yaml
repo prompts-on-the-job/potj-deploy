@@ -39,6 +39,24 @@ spec:
           env:
             {{- include "potj.webEnv" . | nindent 12 }}
             {{- include "potj.dbEnv" (dict "ctx" . "role" "app" "host" (include "potj.dbHostPrimary" .)) | nindent 12 }}
+            {{- with $w.otlp.endpoint }}
+            # Metrics. Not in potj.webEnv: only the web server sends them.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_SERVICE_NAME
+              value: potj-web
+            # Milliseconds. Every sample is billed (docs/scaleway.md §13.1).
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "60000"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id=$(POD_NAME)
+            {{- end }}
           ports:
             - name: http
               containerPort: 8000

@@ -60,6 +60,16 @@
         "config": {
           "type": "object",
           "additionalProperties": {"type": ["string", "number", "boolean"]}
+        },
+        "otlp": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "pattern": "^(https?://[^/:]+:[0-9]+(/.*)?)?$",
+              "description": "Base URL of an OTLP/HTTP collector, with the port (the egress rule uses it). Empty: no metrics."
+            }
+          }
         }
       }
     },
@@ -169,7 +179,13 @@
       "type": "object",
       "properties": {
         "enabled": {"type": "boolean"},
-        "metricsPeers": {"type": "array", "items": {"type": "object"}}
+        "metricsPeers": {"type": "array", "items": {"type": "object"}},
+        "egress": {
+          "type": "object",
+          "properties": {
+            "otlp": {"type": "array", "items": {"type": "object"}}
+          }
+        }
       }
     }
   },

@@ -109,6 +109,12 @@ web:
     OIDC_SCOPES: openid email profile organization prompt:read
     OIDC_PKCE: "yes"
   extraEnv: []
+  # -- OpenTelemetry collector the web pods send their metrics to, every
+  # minute, with OTLP over HTTP: http://<host>:4318. The port is required.
+  # Empty: no metrics. With networkPolicy.enabled a collector in the cluster
+  # must also be in networkPolicy.egress.otlp.
+  otlp:
+    endpoint: ""
   resources:
     requests:
       cpu: 200m
@@ -382,6 +388,9 @@ networkPolicy:
       ports: [443, 587]
     # -- Database peers in external mode; empty: port 5432 to anywhere.
     database: []
+    # -- The collector of web.otlp.endpoint (peers), on that endpoint's port;
+    # empty: no rule.
+    otlp: []
   # -- Namespace of the CloudNativePG operator (may reach the DB pods).
   cnpgOperatorNamespace: cnpg-system
 

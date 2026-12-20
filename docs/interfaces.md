@@ -49,11 +49,46 @@ Environment (besides the existing `KIK_*`, see `.env.example`):
 | `KIK_OIDC_CREATE_HUBS` | `yes` (default, old behaviour) / `no`: sign-in never creates hubs |
 | `PROMPTS_EMBEDDING_URL` | The embeddings server; empty: the prompt search looks at the words only |
 | `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` | Extra CA bundle (local `haven-ca` + system roots) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector for the metrics (below), with `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`; empty: none are sent. Only the `web` container gets this and the other `OTEL_*` variables |
 
 HTTP: `GET /livez` → `200 ok` (liveness: no host check, authentication,
 hub or database query); `GET /healthz` → `200 ok` (readiness: queries the
 database; needs an allowed `Host`). Behind a proxy that sets
 `X-Forwarded-Proto`. Both are internal: the gateway answers 404.
+
+### Metrics
+
+With `web.otlp.endpoint` set, `web` pushes OpenTelemetry metrics every 60
+seconds with OTLP over HTTP (protobuf). `OTEL_SERVICE_NAME` is `potj-web`
+(label `job` in Prometheus) and `service.instance.id` is the pod's name
+(label `instance`). Older releases ignore the variables.
+
+| Metric | Attributes |
+| --- | --- |
+| `http.server.request.duration` | `http.request.method`, `http.route`, `http.response.status_code` |
+| `db.client.operation.duration` (PostgreSQL) | `db.system.name` (`postgresql`), `db.operation.name`, `error.type` |
+| `db.client.operation.duration` (Redis) | `db.system` (`redis`), `db.operation.name`, `error.type` |
+| `db.client.connection.create_time` | `error.type` |
+| `redis.client.errors` | `error.type` |
+| `mcp.client.operation.duration` | `mcp.method.name`, `gen_ai.tool.name`, `server.address`, `error.type` |
+| `gen_ai.client.operation.duration` | `gen_ai.operation.name` (`chat`, `embeddings`), `gen_ai.request.model`, `error.type` |
+| `gen_ai.client.operation.time_to_first_chunk` | `gen_ai.request.model` |
+| `kik_os.web.requests` | `kik_os.hub` |
+| `kik_os.mcp.client.calls` | `kik_os.hub`, `gen_ai.tool.name` |
+| `kik_os.llm.calls` | `kik_os.hub`, `gen_ai.request.model` |
+
+redis-py still uses the old name `db.system`. Its durations leave out
+`BZPOPMIN`, which waits for messages, and commands that could not connect:
+those are only in `redis.client.errors`, once for every retry. `http.route`
+is missing when no page matched or the request was answered earlier, such as
+the redirect to sign in; `kik_os.hub` is missing outside a hub. `/livez` and
+`/healthz` are not measured.
+
+In Prometheus a dot is an underscore, a duration ends in `_seconds` and a
+counter in `_total`: `kik_os_web_requests_total`. The dashboard
+`infra/stacks/addons/dashboards/web.json` uses these names. Every sample is
+billed, so only the `kik_os.*` counters have the hub, and an attribute never
+has an unlimited set of values (an address with ids, SQL).
 
 ## Municipality list
 
