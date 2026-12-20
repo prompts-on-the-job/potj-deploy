@@ -31,6 +31,11 @@ locals {
   }
 
   media_claim = "potj-media"
+  # Alloy scrapes gomcp, and the web pods send it their metrics.
+  alloy_peers = [{
+    namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = "monitoring" } }
+    podSelector       = { matchLabels = { "app.kubernetes.io/name" = "alloy" } }
+  }]
   # From the private repository, checked out in municipalities/ (infra/README.md).
   # A missing or unreadable list must fail: an empty one deactivates every hub.
   municipalities_file = "${local.repo_root}/municipalities/${var.env}/municipalities.yaml"
@@ -243,6 +248,8 @@ resource "helm_release" "app" {
           KIK_EMAIL_USER    = var.project_id
           KIK_EMAIL_USE_TLS = "1"
         }
+        # Alloy (addons stage) pushes the metrics on to Cockpit.
+        otlp = { endpoint = "http://alloy.monitoring.svc.cluster.local:4318" }
       }
       persistence = { existingClaim = local.media_claim }
       postgresql = {
@@ -263,11 +270,9 @@ resource "helm_release" "app" {
           namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = "traefik" } }
           podSelector       = { matchLabels = { "app.kubernetes.io/name" = "traefik" } }
         }]
-        metricsPeers = [{
-          namespaceSelector = { matchLabels = { "kubernetes.io/metadata.name" = "monitoring" } }
-          podSelector       = { matchLabels = { "app.kubernetes.io/name" = "alloy" } }
-        }]
+        metricsPeers = local.alloy_peers
         egress = {
+          otlp     = local.alloy_peers
           database = [{ ipBlock = { cidr = var.private_network_cidr } }]
           # auth.<domain> may be short-circuited from the LB IP to the
           # Traefik pods inside the cluster.

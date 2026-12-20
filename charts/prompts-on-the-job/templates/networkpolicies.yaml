@@ -56,6 +56,14 @@ spec:
           protocol: TCP
     {{- include "potj.np.db" . | nindent 4 }}
     {{- include "potj.np.outside" . | nindent 4 }}
+    {{- if and .Values.web.otlp.endpoint $np.egress.otlp }}
+    # Metrics.
+    - to:
+        {{- toYaml $np.egress.otlp | nindent 8 }}
+      ports:
+        - port: {{ regexReplaceAll "^https?://[^/:]+:([0-9]+).*$" .Values.web.otlp.endpoint "${1}" }}
+          protocol: TCP
+    {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -65,6 +65,8 @@ expect_fail "an administrator listed twice" charts/prompts-on-the-job \
   -f environments/local/app.yaml \
   --set 'municipalities[0].slug=x' --set 'municipalities[0].name=x' \
   --set 'municipalities[0].administrators={a@example.org,A@example.org}'
+expect_fail "an OTLP endpoint without a port" charts/prompts-on-the-job \
+  -f environments/local/app.yaml --set web.otlp.endpoint=http://alloy.monitoring.svc
 expect_fail "gateway without a GatewayClass" charts/potj-gateway --set domain=example.org
 prod_idm=(charts/potj-idm -f environments/production/idm.example.yaml
   -f environments/production/municipalities.example.yaml)
@@ -92,6 +94,21 @@ if ! helm template x "${prod_idm[@]}" \
   exit 1
 fi
 echo "-- checks the IdP's e-mail address against emailDomains"
+
+otlp=(charts/prompts-on-the-job -f environments/local/app.yaml)
+if helm template x "${otlp[@]}" | grep -q OTEL_; then
+  echo "OTEL_* set without web.otlp.endpoint" >&2
+  exit 1
+fi
+helm template x "${otlp[@]}" --set web.otlp.endpoint=http://collector:4318 \
+  --set 'networkPolicy.egress.otlp[0].podSelector.matchLabels.app=collector' > "${out}/otlp.yaml"
+# Once: in the web container, not in the init containers and Jobs.
+if [ "$(grep -c 'name: OTEL_EXPORTER_OTLP_ENDPOINT' "${out}/otlp.yaml")" != 1 ] \
+  || [ "$(grep -c 'port: 4318' "${out}/otlp.yaml")" != 1 ]; then
+  echo "web.otlp.endpoint: not one container and one egress rule" >&2
+  exit 1
+fi
+echo "-- sends metrics from the web container only"
 
 step "kubeconform (Kubernetes ${k8s_version})"
 schemas="${out}/schemas"

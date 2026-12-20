@@ -1,4 +1,5 @@
-// Grafana Alloy: scrape the gomcp pods and push the result to Cockpit.
+// Grafana Alloy: scrape the gomcp pods, receive the metrics the web pods send
+// with OTLP, and push both to Cockpit.
 // A template: OpenTofu fills in the namespace and the push URL (main.tf).
 // Every sample pushed is billed (docs/scaleway.md §13.1).
 
@@ -38,6 +39,26 @@ prometheus.scrape "mcp" {
   targets         = discovery.relabel.mcp.output
   scrape_interval = "60s"
   forward_to      = [prometheus.remote_write.cockpit.receiver]
+}
+
+// The web pods push every minute (OTEL_* in the prompts-on-the-job chart).
+// OTEL_SERVICE_NAME becomes the label job (potj-web), service.instance.id (the
+// pod's name) the label instance. Only the network policy guards this port.
+otelcol.receiver.otlp "web" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    metrics = [otelcol.exporter.prometheus.web.input]
+  }
+}
+
+otelcol.exporter.prometheus "web" {
+  // One series per pod that says it reports: a push has no "up".
+  include_target_info = true
+  // The same on every series, so of no use.
+  include_scope_labels = false
+  forward_to           = [prometheus.remote_write.cockpit.receiver]
 }
 
 prometheus.remote_write "cockpit" {
