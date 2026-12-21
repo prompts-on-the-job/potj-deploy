@@ -33,10 +33,12 @@ filled in by keycloak-config-cli from the Job's environment.
   "ssoSessionIdleTimeout" (int $r.ssoSessionIdleTimeout)
   "ssoSessionMaxLifespan" (int $r.ssoSessionMaxLifespan)
 }}
-{{- /* Every new client (including DCR clients) gets the organization claim;
-prompt:read can be requested. */}}
+{{- /* Every new client (including DCR clients) gets these default scopes:
+profile, email and organization put the claims the website needs to create
+a first-time user (email, email_verified, given_name, family_name, name,
+organization) in the access token. The MCP scopes can be requested. */}}
 {{- $_ := set $realm "defaultDefaultClientScopes" (list "role_list" "profile" "email" "roles" "web-origins" "acr" "basic" "organization") }}
-{{- $_ := set $realm "defaultOptionalClientScopes" (list "offline_access" "address" "phone" "microprofile-jwt" $r.mcp.scope) }}
+{{- $_ := set $realm "defaultOptionalClientScopes" (list "offline_access" "address" "phone" "microprofile-jwt" $r.mcp.scope $r.mcp.writeScope) }}
 
 {{- /* Client scopes */}}
 {{- /* The organization claim is a plain string (the hub slug): kik-oidc and
@@ -61,23 +63,36 @@ organization attributes or ids, which would turn it into a list or object. */}}
       "userinfo.token.claim" "true"
       "introspection.token.claim" "true")))
 }}
-{{- $mcpScope := dict
-  "name" $r.mcp.scope
-  "description" "Read prompts through the MCP server"
+{{- /* MCP scopes: each adds audiences to the access token only. They are not
+listed on the consent screen (the organization, profile and e-mail lines
+stay); include.in.token.scope keeps them in the token's scope claim, which
+gomcp and the website check. prompt:write also adds the website's API
+audience: gomcp forwards the user's token to POST /api/prompts/. */}}
+{{- $clientScopes := list $orgScope }}
+{{- range (list
+  (dict "name" $r.mcp.scope "description" "Read prompts through the MCP server" "audiences" (list $r.mcp.audience))
+  (dict "name" $r.mcp.writeScope "description" "Create prompts through the MCP server" "audiences" (list $r.mcp.audience $r.mcp.webApiAudience))) }}
+{{- $mappers := list }}
+{{- range .audiences }}
+{{- $mappers = append $mappers (dict
+  "name" (printf "audience %s" .)
   "protocol" "openid-connect"
-  "attributes" (dict "include.in.token.scope" "true" "display.on.consent.screen" "true")
-  "protocolMappers" (list (dict
-    "name" (printf "audience %s" $r.mcp.audience)
-    "protocol" "openid-connect"
-    "protocolMapper" "oidc-audience-mapper"
-    "consentRequired" false
-    "config" (dict
-      "included.custom.audience" $r.mcp.audience
-      "access.token.claim" "true"
-      "id.token.claim" "false"
-      "introspection.token.claim" "true")))
-}}
-{{- $_ := set $realm "clientScopes" (list $orgScope $mcpScope) }}
+  "protocolMapper" "oidc-audience-mapper"
+  "consentRequired" false
+  "config" (dict
+    "included.custom.audience" .
+    "access.token.claim" "true"
+    "id.token.claim" "false"
+    "introspection.token.claim" "true")) }}
+{{- end }}
+{{- $clientScopes = append $clientScopes (dict
+  "name" .name
+  "description" .description
+  "protocol" "openid-connect"
+  "attributes" (dict "include.in.token.scope" "true" "display.on.consent.screen" "false")
+  "protocolMappers" $mappers) }}
+{{- end }}
+{{- $_ := set $realm "clientScopes" $clientScopes }}
 
 {{- /* Clients */}}
 {{- $web := dict
@@ -115,7 +130,7 @@ organization attributes or ids, which would turn it into a list or object. */}}
   "implicitFlowEnabled" false
   "directAccessGrantsEnabled" true
   "defaultClientScopes" (list "profile" "email" "roles" "basic" "organization" $r.mcp.scope)
-  "optionalClientScopes" (list)
+  "optionalClientScopes" (list $r.mcp.writeScope)
 ) }}
 {{- end }}
 {{- $_ := set $realm "clients" $clients }}
