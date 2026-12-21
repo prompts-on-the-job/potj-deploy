@@ -70,11 +70,11 @@ seconds with OTLP over HTTP (protobuf). `OTEL_SERVICE_NAME` is `potj-web`
 | `db.client.connection.create_time` | `error.type` |
 | `redis.client.errors` | `error.type` |
 | `mcp.client.operation.duration` | `mcp.method.name`, `gen_ai.tool.name`, `server.address`, `error.type` |
-| `gen_ai.client.operation.duration` | `gen_ai.operation.name` (`chat`, `embeddings`), `gen_ai.request.model`, `error.type` |
-| `gen_ai.client.operation.time_to_first_chunk` | `gen_ai.request.model` |
+| `gen_ai.client.operation.duration` | `gen_ai.operation.name` (`chat`, `embeddings`), `gen_ai.request.model`, `kik_os.llm.prompt` (`chat` only), `error.type` |
+| `gen_ai.client.operation.time_to_first_chunk` | `gen_ai.request.model`, `kik_os.llm.prompt` |
 | `kik_os.web.requests` | `kik_os.hub` |
 | `kik_os.mcp.client.calls` | `kik_os.hub`, `gen_ai.tool.name` |
-| `kik_os.llm.calls` | `kik_os.hub`, `gen_ai.request.model` |
+| `kik_os.llm.calls` | `kik_os.hub`, `gen_ai.request.model`, `kik_os.llm.prompt` |
 
 redis-py still uses the old name `db.system`. Its durations leave out
 `BZPOPMIN`, which waits for messages, and commands that could not connect:
@@ -82,6 +82,12 @@ those are only in `redis.client.errors`, once for every retry. `http.route`
 is missing when no page matched or the request was answered earlier, such as
 the redirect to sign in; `kik_os.hub` is missing outside a hub. `/livez` and
 `/healthz` are not measured.
+
+`kik_os.llm.prompt` says what a language model was asked for: the label of its
+system prompt. kik-os gives `kiki` to a question to the assistant, and Prompts
+labels its own calls `create`, `practice`, `feedback`, `challenge` and
+`metadata`; `_OTHER` is a call without a label. Releases before kik-os 0.71.0
+send no label.
 
 In Prometheus a dot is an underscore, a duration ends in `_seconds` and a
 counter in `_total`: `kik_os_web_requests_total`. The dashboard
