@@ -16,7 +16,7 @@ Each stage has its own state, applied in this order:
 | --- | --- | --- |
 | `platform` | VPC, Kapsule, PostgreSQL, LB IPs, DNS, TEM, registry, Secret Manager secrets, Cockpit data sources | `bootstrap` |
 | `addons` | Gateway API CRDs, cert-manager + Let's Encrypt, Traefik, ESO, Keycloak operator, Alloy (metrics and logs to Cockpit), Grafana dashboards, namespace `potj` | `platform` state |
-| `apps` | ExternalSecrets, `potj-gateway`, `potj-idm`, `potj` releases, rollout check + `helm test` | `addons`, images in the registry |
+| `apps` | ExternalSecrets, `potj-gateway`, `potj-idm`, `potj` releases, rollout check + `helm test` | `addons`, images on ghcr.io |
 
 Requirements: OpenTofu ≥ 1.11, `kubectl` and `helm` on the `PATH` (the
 `apps` stage runs them after applying).
@@ -67,9 +67,9 @@ for stage in platform addons apps; do
 done
 ```
 
-`apps` needs the images in the environment's registry
-(`rg.nl-ams.scw.cloud/potj-<env>/{prompts-on-the-job-server,prompts-on-the-job-assets,gomcp}`)
-with the tags in `envs/<env>/apps/terraform.tfvars`.
+The cluster pulls the public images from ghcr.io
+([docs/interfaces.md](../docs/interfaces.md#images)), with the tags in
+`envs/<env>/apps/terraform.tfvars`.
 
 ### Staging
 
@@ -99,9 +99,7 @@ deploys to it:
   touches none of these can't deploy or take staging over. A manual run
   always deploys `main`.
 
-Each deploy applies `platform`, copies the images named in
-`envs/staging/apps/terraform.tfvars` into the staging registry when they
-aren't there, then applies `addons` and `apps`
+Each deploy applies `platform`, `addons` and `apps`
 (`scripts/staging-apply.sh`), with the list on `main` of the private
 repository. A change to the list doesn't start a deploy: run the workflow by
 hand. The deploy logs are public, like the repository: they show which

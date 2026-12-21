@@ -166,7 +166,7 @@ Start from `environments/production/*.example.yaml`.
 - **NetworkPolicies**: set `networkPolicy.gatewayPeers` to where the
   Gateway's data plane runs and `networkPolicy.egress.database` to the
   database subnet.
-- **Images**: private ghcr.io images with `imagePullSecrets`; one
+- **Images**: public images on ghcr.io, no pull secret needed; one
   immutable `image.tag` for server and assets, and the gomcp tag tested
   with it in `mcp.image.tag`.
 - **MCP replicas**: gomcp keeps Streamable HTTP sessions in memory, so

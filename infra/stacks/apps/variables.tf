@@ -17,16 +17,6 @@ variable "domain" {
   type = string
 }
 
-variable "registry_endpoint" {
-  description = "Container Registry namespace endpoint, e.g. rg.nl-ams.scw.cloud/potj-production."
-  type        = string
-}
-
-variable "registry_host" {
-  description = "Registry host for the pull secret, e.g. rg.nl-ams.scw.cloud."
-  type        = string
-}
-
 variable "kikos_image_tag" {
   description = "Immutable tag of the server, assets and embeddings images (same release)."
   type        = string

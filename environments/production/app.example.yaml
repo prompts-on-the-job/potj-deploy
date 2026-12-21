@@ -1,8 +1,6 @@
 # prompts-on-the-job in production with a managed PostgreSQL server.
 domain: prompts.example.org
 
-imagePullSecrets:
-  - name: ghcr-pull
 image:
   tag: "1.0.0"        # immutable tag of server, assets and embeddings
 mcp:

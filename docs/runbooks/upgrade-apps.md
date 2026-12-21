@@ -17,10 +17,8 @@ kikos_image_tag = "0.4.0"  # server, assets and embeddings, always the same rele
 mcp_image_tag   = "0.1.0"  # gomcp, tested with kikos_image_tag
 ```
 
-The cluster pulls only from the
-environment's own registry (`rg.nl-ams.scw.cloud/potj-<env>`), so each
-version is first copied there. Run every command from the root of the
-potj-deploy checkout.
+The cluster pulls the public images from ghcr.io. Run every command from
+the root of the potj-deploy checkout.
 
 ## What happens during an apply
 
@@ -92,47 +90,23 @@ mcp_image_tag=0.1.0     # potj-mcp, no "v"
 settings and gomcp changes. When it contracts the schema, or you are not
 sure, plan the staging rehearsal (step 5).
 
-## 3. Copy the images to the registry
+## 3. Check the images
 
-Copy the published images, unchanged, into the environment's registry:
+**Check**: all of them are published on ghcr.io:
 
 ```sh
-registry=$(tofu -chdir=infra/envs/$env/platform output -raw registry_endpoint)
-
-echo "$SCW_SECRET_KEY" | docker login "${registry%%/*}" -u nologin --password-stdin
-
-copy() {
-  docker pull --platform linux/amd64 "ghcr.io/prompts-on-the-job/$1"
-  docker tag "ghcr.io/prompts-on-the-job/$1" "$registry/$2"
-  docker push "$registry/$2"
-}
-copy "prompts-on-the-job/server:$kikos_image_tag" "prompts-on-the-job-server:$kikos_image_tag"
-copy "prompts-on-the-job/assets:$kikos_image_tag" "prompts-on-the-job-assets:$kikos_image_tag"
-copy "prompts-on-the-job/embeddings:$kikos_image_tag" "prompts-on-the-job-embeddings:$kikos_image_tag"
-copy "potj-mcp:$mcp_image_tag"                    "gomcp:$mcp_image_tag"
+for i in prompts-on-the-job/{server,assets,embeddings}:$kikos_image_tag potj-mcp:$mcp_image_tag; do
+  docker manifest inspect "ghcr.io/prompts-on-the-job/$i" >/dev/null && echo "ok      $i" || echo "MISSING $i"
+done
 ```
 
-Release 0.2.2 and older have no embeddings image: skip it there. With the
+Release 0.2.2 and older have no embeddings image. With the
 first release that has one, also set `embeddings.enabled: true` in
 `environments/$env/app.yaml`. An hourly CronJob then makes the embeddings of
 the existing prompts; until it has run, a search finds those by their words
 only. To run it at once:
 `kubectl -n potj create job --from=cronjob/potj-update-embeddings embeddings-now`.
 Set it back to `false` when rolling back to 0.2.2 or older.
-
-Skip what is not changing. Tags are never reused: never push a different
-image under a tag that is already in the registry.
-
-**Check**: all of them exist in the registry:
-
-```sh
-for i in prompts-on-the-job-server:$kikos_image_tag prompts-on-the-job-assets:$kikos_image_tag prompts-on-the-job-embeddings:$kikos_image_tag gomcp:$mcp_image_tag; do
-  docker manifest inspect "$registry/$i" >/dev/null && echo "ok      $i" || echo "MISSING $i"
-done
-```
-
-For a production upgrade rehearsed in staging, copy to both registries
-(run this step once per environment, with that environment's key).
 
 ## 4. Change the tags
 
@@ -165,8 +139,7 @@ production runs now:
 1. If staging runs other versions than production, set the tags
    production runs now in `infra/envs/staging/apps/terraform.tfvars` on
    your branch, open the pull request and add the label
-   `deploy-staging` (infra/README.md "Staging"). The deploy copies the
-   images into the staging registry itself.
+   `deploy-staging` (infra/README.md "Staging").
 2. Sign in, create a few prompts, and call a tool through MCP, so the
    migrations have data to work on.
 3. Push the new tags to the pull request: it deploys again. Watch it as
@@ -280,7 +253,7 @@ runbook is still to be written
 ## Completion checklist
 
 - [ ] Versions, migrations, settings and gomcp compatibility reviewed
-- [ ] Images in the environment's registry
+- [ ] Images published on ghcr.io
 - [ ] Pull request reviewed and merged
 - [ ] Rehearsed in staging, when step 2 asked for it; staging destroyed
 - [ ] Production: `pre-upgrade-<version>` backup ready

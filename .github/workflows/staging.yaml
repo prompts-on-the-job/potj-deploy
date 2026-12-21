@@ -245,33 +245,6 @@ jobs:
       - name: Apply platform
         run: scripts/staging-apply.sh platform
 
-      - name: Copy the images into the staging registry
-        run: |
-          set -euo pipefail
-          registry="$(tofu -chdir=infra/envs/staging/platform output -raw registry_endpoint)"
-          tfvars=infra/envs/staging/apps/terraform.tfvars
-          kikos="$(sed -n 's/^kikos_image_tag *= *"\(.*\)"/\1/p' "$tfvars")"
-          mcp="$(sed -n 's/^mcp_image_tag *= *"\(.*\)"/\1/p' "$tfvars")"
-          echo "$SCW_SECRET_KEY" | docker login "${registry%%/*}" -u nologin --password-stdin
-          trap 'docker logout "${registry%%/*}" >/dev/null' EXIT
-          copy() {
-            if docker manifest inspect "$registry/$2" >/dev/null 2>&1; then
-              echo "present  $2"
-              return
-            fi
-            docker pull -q --platform linux/amd64 "ghcr.io/prompts-on-the-job/$1"
-            docker tag "ghcr.io/prompts-on-the-job/$1" "$registry/$2"
-            docker push -q "$registry/$2"
-            echo "copied   $2"
-          }
-          copy "prompts-on-the-job/server:$kikos" "prompts-on-the-job-server:$kikos"
-          copy "prompts-on-the-job/assets:$kikos" "prompts-on-the-job-assets:$kikos"
-          # Only where the prompt search by meaning is on (values: embeddings).
-          if [ "$(yq '.embeddings.enabled // false' environments/staging/app.yaml)" = true ]; then
-            copy "prompts-on-the-job/embeddings:$kikos" "prompts-on-the-job-embeddings:$kikos"
-          fi
-          copy "potj-mcp:$mcp" "gomcp:$mcp"
-
       - name: Apply addons
         run: scripts/staging-apply.sh addons
 

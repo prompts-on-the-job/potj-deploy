@@ -73,23 +73,6 @@ locals {
       "potj-db-ca" = {
         data = [{ secretKey = "ca.crt", remoteRef = { key = "name:potj-db-ca" } }]
       }
-      "registry-pull" = {
-        data = [{ secretKey = "password", remoteRef = { key = "name:registry-pull", property = "secret_key" } }]
-        template = {
-          type = "kubernetes.io/dockerconfigjson"
-          data = {
-            ".dockerconfigjson" = jsonencode({
-              auths = {
-                (var.registry_host) = {
-                  username = "nologin"
-                  password = "{{ .password }}"
-                  auth     = "{{ printf `nologin:%s` .password | b64enc }}"
-                }
-              }
-            })
-          }
-        }
-      }
     },
     { for name, key in local.idp_secrets : name => {
       data = [{ secretKey = key, remoteRef = { key = "name:${name}" } }]
@@ -226,16 +209,11 @@ resource "helm_release" "app" {
     file("${local.env_dir}/app.yaml"),
     file(local.municipalities_file),
     yamlencode({
-      domain           = var.domain
-      imagePullSecrets = [{ name = "registry-pull" }]
-      image = {
-        server     = { repository = "${var.registry_endpoint}/prompts-on-the-job-server" }
-        assets     = { repository = "${var.registry_endpoint}/prompts-on-the-job-assets" }
-        embeddings = { repository = "${var.registry_endpoint}/prompts-on-the-job-embeddings" }
-        tag        = var.kikos_image_tag
-      }
+      domain = var.domain
+      # Public images on ghcr.io (the chart's default repositories).
+      image = { tag = var.kikos_image_tag }
       mcp = {
-        image    = { repository = "${var.registry_endpoint}/gomcp", tag = var.mcp_image_tag }
+        image    = { tag = var.mcp_image_tag }
         database = { target = var.postgres.replica_host == "" ? "primary" : "replica" }
       }
       secrets = { existingSecret = "potj-web-secrets" }
