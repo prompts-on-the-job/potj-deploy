@@ -1,10 +1,9 @@
 # Bootstrap (docs/scaleway.md §2): what CI cannot create for itself.
 #
 # Per environment: a Scaleway project, a bucket for the OpenTofu state, and
-# IAM applications with API keys for CI, External Secrets, SMTP (TEM) and
-# image pulls. The keys for ESO, SMTP and the registry go straight into the
-# project's Secret Manager; the CI key is an output to copy into the GitHub
-# environment.
+# IAM applications with API keys for CI, External Secrets and SMTP (TEM).
+# The keys for ESO and SMTP go straight into the project's Secret Manager;
+# the CI key is an output to copy into the GitHub environment.
 #
 # Applied by a human with organisation-level credentials:
 #   export SCW_CONFIG_PATH=$HOME/.config/scw/none.yaml   # no CLI profile (docs/runbooks/setup.md step 3)
@@ -66,10 +65,9 @@ locals {
   # that environment's project. Permission set names: verify against
   # `scw iam permission-set list` before the first apply.
   applications = {
-    ci       = ["AllProductsFullAccess"]
-    eso      = ["SecretManagerReadOnly", "SecretManagerSecretAccess"]
-    smtp     = ["TransactionalEmailEmailApiCreate"]
-    registry = ["ContainerRegistryReadOnly"]
+    ci   = ["AllProductsFullAccess"]
+    eso  = ["SecretManagerReadOnly", "SecretManagerSecretAccess"]
+    smtp = ["TransactionalEmailEmailApiCreate"]
   }
   app_env = {
     for pair in setproduct(var.environments, keys(local.applications)) :
@@ -130,17 +128,16 @@ resource "scaleway_iam_api_key" "app" {
 }
 
 # Credentials the cluster needs, as JSON in Secret Manager. ESO reads
-# smtp-credentials and registry-pull; the addons stage reads
-# eso-credentials to authenticate ESO itself.
+# smtp-credentials; the addons stage reads eso-credentials to authenticate
+# ESO itself.
 locals {
   stored = {
-    for pair in setproduct(var.environments, ["eso", "smtp", "registry"]) :
+    for pair in setproduct(var.environments, ["eso", "smtp"]) :
     "${pair[0]}-${pair[1]}" => { env = pair[0], app = pair[1] }
   }
   stored_names = {
-    eso      = "eso-credentials"
-    smtp     = "smtp-credentials"
-    registry = "registry-pull"
+    eso  = "eso-credentials"
+    smtp = "smtp-credentials"
   }
 }
 

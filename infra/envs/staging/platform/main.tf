@@ -88,10 +88,6 @@ output "smtp_host" {
   value = module.platform.smtp_host
 }
 
-output "registry_endpoint" {
-  value = module.platform.registry_endpoint
-}
-
 output "private_network_cidr" {
   value = module.platform.private_network_cidr
 }
