@@ -8,15 +8,14 @@ together with every side that depends on it.
 
 Built and published by each repository's release workflow; potj-deploy
 builds nothing. Locally `scripts/dev-up.sh` pulls them and imports them into
-k3d; on Scaleway they are copied into the environment's registry
-([upgrade runbook](runbooks/upgrade-apps.md)).
+k3d; on Scaleway the cluster pulls them from ghcr.io. They are public.
 
 | Image | Built from | Listens on |
 | --- | --- | --- |
 | `ghcr.io/prompts-on-the-job/prompts-on-the-job/server:<version>` | prompts-on-the-job, `container/Containerfile`, target `server` | 8000 (daphne) |
 | `ghcr.io/prompts-on-the-job/prompts-on-the-job/assets:<version>` | prompts-on-the-job, `container/Containerfile`, target `assets` | 8080 (unprivileged nginx), serves `/assets/` |
 | `ghcr.io/prompts-on-the-job/prompts-on-the-job/embeddings:<version>` | prompts-on-the-job, `container/embeddings/Containerfile`; from release 0.3.0 | 8080 (Text Embeddings Inference), model in the image |
-| `ghcr.io/prompts-on-the-job/potj-mcp:<version>` | potj-mcp (gomcp), `Containerfile`; not published yet | 8000 |
+| `ghcr.io/prompts-on-the-job/potj-mcp:<version>` | potj-mcp (gomcp), `Containerfile` | 8000 |
 
 All images run as a non-root numeric UID and work with
 `readOnlyRootFilesystem: true` plus an `emptyDir` on `/tmp` (the server

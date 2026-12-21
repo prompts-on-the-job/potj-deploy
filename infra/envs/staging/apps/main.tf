@@ -54,8 +54,6 @@ module "apps" {
   env                  = "staging"
   project_id           = local.platform.project_id
   domain               = local.platform.domain
-  registry_endpoint    = local.platform.registry_endpoint
-  registry_host        = split("/", local.platform.registry_endpoint)[0]
   kikos_image_tag      = var.kikos_image_tag
   mcp_image_tag        = var.mcp_image_tag
   postgres             = local.platform.postgres

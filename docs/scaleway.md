@@ -43,7 +43,7 @@ flowchart TB
 | TLS | ACME | cert-manager + Let's Encrypt (HTTP-01 through the Gateway) |
 | Secrets | Open question | Scaleway Secret Manager → External Secrets Operator |
 | DNS | — | Scaleway Domains & DNS, records in OpenTofu |
-| Images | ghcr.io | Scaleway Container Registry `nl-ams` (private namespace) |
+| Images | ghcr.io | ghcr.io, unchanged (public images) |
 | Mail | SMTP relay | Transactional Email (TEM), fr-par only |
 | Logs / metrics | Loki | Cockpit: Scaleway-side metrics, and Alloy pushes the metrics of gomcp and the web app and every pod's log (§4.4); Alloy is also the Haven log aggregation |
 
@@ -610,9 +610,8 @@ and in-flight socket messages, nothing durable. No chart change is needed.
    Network CIDR in `networkPolicy.egress.database`, Traefik namespace in
    `gatewayPeers`). Verify Keycloak's JDBC `urlProperties` with
    `sslmode=verify-full` and the CA.
-5. **Images** — CI in prompts-on-the-job and gomcp pushes to the
-   `nl-ams` Container Registry; cluster pulls with a registry pull secret
-   (from Secret Manager).
+5. **Images** — CI in prompts-on-the-job and gomcp pushes to ghcr.io;
+   the cluster pulls the public images from there.
 6. **Staging deployment** — the `apps` stage (§2.2): the three releases
    by `helm_release`, rollout check and `helm test` after apply, then
    `e2e.sh` against the staging domain with a test municipality.
@@ -660,13 +659,12 @@ Decided 2026-12-03:
 | 4 | Valkey | In the cluster, not Scaleway Managed Redis (§6) |
 | 5 | Profile | MVP profile for the next seven months; staging kept running on one node (§13.2) |
 | 6 | Registrar | Both domains stay at their registrar; their DNS moves to Scaleway as external zones ([the setup runbook](runbooks/setup.md) step 6) |
+| 7 | Registry | The images stay on ghcr.io: they are public, so the cluster needs no copy and no pull secret |
 
 Still open:
 
 1. **Nodes**: public IPs on nodes (simpler) or private-only nodes with a
    Public Gateway for egress (smaller attack surface)?
-2. **Registry**: move images to Scaleway Container Registry (proposed) or
-   keep ghcr.io?
 
 ## 13. Expected monthly costs
 
