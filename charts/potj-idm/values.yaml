@@ -150,11 +150,20 @@ realm:
     secretName: potj-web-oidc
     # -- Do not create the Secret; it exists already (External Secrets...).
     existingSecret: false
+  # -- Optional client scopes for the MCP server. Neither is listed on the
+  # consent screen (users would not understand them); both are still in the
+  # token's scope claim.
   mcp:
-    # -- Optional client scope for MCP access; adds the audience below.
+    # -- Read prompts through MCP; adds the audience below.
     scope: "prompt:read"
     # -- gomcp's AUDIENCE.
     audience: prompt-gallery-api
+    # -- Create prompts through MCP: adds the audience above and
+    # webApiAudience, as gomcp forwards the user's token to the website
+    # (POST https://www.<domain>/api/prompts/). Not for the web client.
+    writeScope: "prompt:write"
+    # -- The website's API audience (the app's OIDC_API_AUDIENCE).
+    webApiAudience: potj-web-api
   # -- Dynamic Client Registration (anonymous) for MCP clients.
   dcr:
     enabled: true
@@ -164,9 +173,13 @@ realm:
       - 127.0.0.1
       - claude.ai
       - claude.com
-    # -- Client scopes a registered client may get.
+    # -- Client scopes a registered client may get. Registered clients get
+    # the realm's default scopes (profile, email, organization: the claims
+    # the website needs to create a first-time user) and may request the
+    # optional ones.
     allowedClientScopes:
       - "prompt:read"
+      - "prompt:write"
       - organization
       - openid
       - profile

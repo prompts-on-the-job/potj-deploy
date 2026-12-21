@@ -108,6 +108,10 @@ web:
     KIK_EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
     OIDC_SCOPES: openid email profile organization prompt:read
     OIDC_PKCE: "yes"
+    # Audience of the bearer tokens POST /api/prompts/ accepts (gomcp's
+    # prompt_create); the idm release's realm.mcp.webApiAudience, added by
+    # the scope prompt:write. The web client never requests that scope.
+    OIDC_API_AUDIENCE: potj-web-api
   extraEnv: []
   # -- OpenTelemetry collector the web pods send their metrics to, every
   # minute, with OTLP over HTTP: http://<host>:4318. The port is required.
@@ -188,6 +192,10 @@ mcp:
   # mode (follow-up). Same for autoscaling.
   replicas: 1
   audience: prompt-gallery-api
+  # prompt_create sends the prompt with the user's token to the website,
+  # at WEB_API_URL. That is left unset: gomcp then uses WEB_URL
+  # (https://www.<domain>), through the gateway like any client, which the
+  # egress rules below allow (networkPolicy.egress.auth / internet).
   database:
     # -- replica: the CNPG -ro Service / external.replicaHost;
     # primary: the -rw Service / external.host (plan §5.5).
@@ -374,10 +382,12 @@ networkPolicy:
         podSelector:
           matchLabels:
             k8s-app: kube-dns
-    # -- Extra egress rules to reach the IdM (auth.<domain>) when it is not
-    # covered by the internet rule (local: the in-cluster Traefik).
+    # -- Extra egress rules to reach the gateway when the internet rule does
+    # not cover it (local: the in-cluster Traefik; Scaleway: the LB address
+    # short-circuited to the Traefik pods): web and mcp reach the IdM
+    # (auth.<domain>) and mcp the website (www.<domain>, prompt_create).
     auth: []
-    # -- Internet egress for web (LLM, mail, IdM) and mcp (IdM).
+    # -- Internet egress for web (LLM, mail, IdM) and mcp (IdM, website).
     internet:
       enabled: true
       cidr: 0.0.0.0/0

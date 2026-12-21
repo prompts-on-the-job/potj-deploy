@@ -6,6 +6,9 @@
 #   3. MCP initialize, tools/list and a tool call through the gateway
 #   4. the health endpoints of web and the MCP server are not public
 #   5. https://www.<domain>/ redirects to the IdM (OIDC)
+#   6. with scope prompt:write: audience potj-web-api, the profile claims,
+#      and MCP prompt_create answers with a link (skipped when the deployed
+#      gomcp has no prompt_create yet). Creates a draft for alice each run.
 #
 # Usage: scripts/e2e.sh
 #   env: NAMESPACE (potj), DOMAIN (potj.localhost), PORT (8443),
@@ -25,8 +28,10 @@ www_url="https://www.${domain}:${port}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"; kubectl -n "${namespace}" delete pod potj-e2e-curl --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
 failures=0
+skipped=0
 pass() { printf 'ok    %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*" >&2; failures=$((failures + 1)); }
+skip() { printf 'skip  %s\n' "$*"; skipped=$((skipped + 1)); }
 
 # The cluster CA, so host-side curl verifies the gateway's certificates.
 kubectl -n "${namespace}" get secret haven-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > "${tmp}/ca.crt"
@@ -93,19 +98,34 @@ if [ -n "${token}" ]; then
   else
     fail "audience: $(printf '%s' "${claims}" | jq -c .aud)"
   fi
+  # potj-web-api only comes with prompt:write, which was not asked for.
+  if printf '%s' "${claims}" | jq -e '.aud | if type == "string" then [.] else . end | index("potj-web-api") == null' >/dev/null; then
+    pass "no audience potj-web-api without prompt:write"
+  else
+    fail "audience potj-web-api without prompt:write: $(printf '%s' "${claims}" | jq -c .aud)"
+  fi
 else
   fail "token for alice@leiden.test"
 fi
 
 # --- 3. MCP ----------------------------------------------------------------
 # Streamable HTTP: answers are JSON or one SSE event; take the data line.
+# MCP_TOKEN (default: the token above) and MCP_MAX_TIME (seconds) may be
+# set for one call.
 mcp_post() {  # mcp_post <json> [session]
-  local args=(-D "${tmp}/headers" -H "Authorization: Bearer ${token}"
+  local args=(-D "${tmp}/headers" -H "Authorization: Bearer ${MCP_TOKEN:-${token}}"
     -H 'Content-Type: application/json'
     -H 'Accept: application/json, text/event-stream'
     -H 'MCP-Protocol-Version: 2025-06-18')
   if [ -n "${2:-}" ]; then args+=(-H "Mcp-Session-Id: $2"); fi
+  if [ -n "${MCP_MAX_TIME:-}" ]; then args+=(--max-time "${MCP_MAX_TIME}"); fi
   hcurl "${args[@]}" --data "$1" "${mcp_url}" | sed -n -e 's/^data: //p' -e t -e '/^{/p'
+}
+mcp_initialize() {  # prints the session id; empty when initialize failed
+  local init
+  init="$(mcp_post '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"potj-e2e","version":"1"}}}' || true)"
+  printf '%s' "${init}" | jq -e '.result.serverInfo' >/dev/null 2>&1 || return 0
+  sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: *\([^[:space:]]*\).*/\1/p' "${tmp}/headers" | tr -d '\r'
 }
 unauth="$(hcurl -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
   --data '{}' "${mcp_url}" || true)"
@@ -161,7 +181,61 @@ else
   fail "www did not redirect to ${issuer} (last: ${url})"
 fi
 
+# --- 6. prompt:write and prompt_create ------------------------------------
+wtoken="$(hcurl -f "${issuer}/protocol/openid-connect/token" \
+  --data-urlencode grant_type=password \
+  --data-urlencode client_id=potj-mcp-test \
+  --data-urlencode username=alice@leiden.test \
+  --data-urlencode password=test \
+  --data-urlencode 'scope=openid prompt:read prompt:write organization' | jq -r '.access_token // empty' || true)"
+if [ -n "${wtoken}" ]; then
+  pass "token for alice@leiden.test with prompt:write"
+  claims="$(jwt_payload "${wtoken}")"
+  if printf '%s' "${claims}" | jq -e '(.scope | split(" ") | index("prompt:write") != null)
+      and (.aud | if type == "string" then [.] else . end | index("potj-web-api") != null and index("prompt-gallery-api") != null)' >/dev/null; then
+    pass "scope prompt:write, audiences potj-web-api and prompt-gallery-api"
+  else
+    fail "prompt:write token: scope $(printf '%s' "${claims}" | jq -c .scope), aud $(printf '%s' "${claims}" | jq -c .aud)"
+  fi
+  # The website creates a first-time user from these.
+  if printf '%s' "${claims}" | jq -e '(.email | type == "string") and (.email_verified | type == "boolean")
+      and (.given_name | type == "string") and (.family_name | type == "string") and (.name | type == "string")
+      and .organization == "leiden"' >/dev/null; then
+    pass "access token has email, email_verified, given_name, family_name, name, organization"
+  else
+    fail "access token profile claims: $(printf '%s' "${claims}" | jq -c '{email, email_verified, given_name, family_name, name, organization}')"
+  fi
+  wsession="$(MCP_TOKEN="${wtoken}" mcp_initialize || true)"
+  if [ -z "${wsession}" ]; then
+    fail "MCP initialize with the prompt:write token"
+  else
+    MCP_TOKEN="${wtoken}" mcp_post '{"jsonrpc":"2.0","method":"notifications/initialized"}' "${wsession}" >/dev/null || true
+    tools="$(MCP_TOKEN="${wtoken}" mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "${wsession}" || true)"
+    if ! printf '%s' "${tools}" | jq -e '.result.tools' >/dev/null 2>&1; then
+      fail "MCP tools/list with the prompt:write token: ${tools}"
+    elif ! printf '%s' "${tools}" | jq -e '.result.tools[] | select(.name == "prompt_create")' >/dev/null; then
+      skip "MCP prompt_create: the deployed gomcp has no such tool"
+    else
+      # Save fills in the summary, tags and category with the model: allow
+      # for several model calls.
+      call="$(MCP_TOKEN="${wtoken}" MCP_MAX_TIME=150 mcp_post '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"prompt_create","arguments":{"title":"e2e: samenvatten","body":"Vat de onderstaande tekst samen in drie korte zinnen, in eenvoudige taal.\n\n[tekst]"}}}' "${wsession}" || true)"
+      link="$(printf '%s' "${call}" | jq -r '
+        select(.result and (.result.isError | not)) | .result
+        | (.structuredContent.link // (.content[]? | select(.type == "text") | .text | fromjson? | .link)) // empty' 2>/dev/null | head -n 1 || true)"
+      case "${link}" in
+        "${www_url}/"*) pass "MCP tools/call prompt_create: ${link}" ;;
+        *) fail "MCP tools/call prompt_create: ${call}" ;;
+      esac
+    fi
+  fi
+else
+  fail "token for alice@leiden.test with prompt:write"
+fi
+
 echo
+if [ "${skipped}" -gt 0 ]; then
+  echo "${skipped} check(s) skipped"
+fi
 if [ "${failures}" -eq 0 ]; then
   echo "All checks passed"
 else

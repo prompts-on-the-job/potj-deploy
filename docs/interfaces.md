@@ -90,6 +90,38 @@ counter in `_total`: `kik_os_web_requests_total`. The dashboard
 billed, so only the `kik_os.*` counters have the hub, and an attribute never
 has an unlimited set of values (an address with ids, SQL).
 
+### `POST /api/prompts/`
+
+Creates a prompt for the token's user; called by gomcp's `prompt_create`
+through the gateway (`https://www.<domain>/api/prompts/`). Public path,
+CSRF-exempt, no session.
+
+- Authentication: `Authorization: Bearer <access token>` from the potj
+  realm: issuer `OIDC_ISSUER`, `aud` contains `OIDC_API_AUDIENCE`
+  (`potj-web-api`), `scope` contains `prompt:write`, not expired, signed
+  by a key in the realm's JWKS. The user is found by (`iss`, `sub`), or
+  created from the claims above on first use; the hub is the
+  `organization` claim.
+- Request: `Content-Type: application/json`, `{"body": "...", "title":
+  "..."}`; `body` required, `title` optional (at most 200 characters).
+  What is left out (title, summary, tags, category) is filled in as Save
+  on the website does, with the model.
+- `201`: `{"id", "title", "summary", "tags", "category", "status"}`; the
+  prompt is a draft (private to its owner), recorded as made through MCP.
+- `400`: invalid JSON, `body` missing or too long, `title` too long, or no
+  title in a hub with the Metadata optimisation off (nothing makes one up).
+- `401`: no token, or a token that is invalid, expired or for another
+  audience; never a redirect to the sign-in page.
+- `403`: no `prompt:write` in `scope`, no usable `organization`, or the
+  user may not create prompts in the hub.
+- `404`: the endpoint is off (OIDC off), or the Prompts app is not enabled
+  in the hub.
+- `422`: the body contains personal data (the kinds found are in the
+  answer); the website asks the person, an agent cannot be asked.
+
+Environment: `OIDC_API_AUDIENCE` (chart: `web.config`, default
+`potj-web-api`).
+
 ## Municipality list
 
 One file, passed to both the app release (hubs) and the idm release
@@ -186,8 +218,27 @@ other; `potj_hubs_sync` skips it with a warning.
   `prompt-gallery-api` to access tokens. The web client requests it at
   sign-in (`OIDC_SCOPES`), so Kiki can forward the user's access token to
   the MCP server (ADR-004).
-- Local test client `potj-mcp-test`: public, direct access grants on, scopes
-  `prompt:read organization` — local realm only, for automated checks.
+- Client scope `prompt:write` (optional scope, "Create prompts through the
+  MCP server") with audience mappers adding `prompt-gallery-api` and
+  `potj-web-api` to access tokens: gomcp's `prompt_create` forwards the
+  user's token to the website (below). MCP clients (DCR) may request it;
+  the web client `potj-web` does not get it, so a website session's token
+  is never valid at the website's API.
+- Neither MCP scope is shown on the consent screen
+  (`display.on.consent.screen: "false"`): users would not understand them,
+  and the organization, profile and e-mail lines say what is shared. Both
+  stay in the token's `scope` claim (`include.in.token.scope: "true"`),
+  which gomcp and the website check.
+- Every client, DCR clients included, gets the realm's default scopes
+  `profile`, `email` and `organization`, so access tokens carry `email`,
+  `email_verified`, `given_name`, `family_name`, `name` and
+  `organization`. The website needs them to create a user who has never
+  signed in there (first use through MCP). A client registered before
+  `prompt:write` existed does not have it as an optional scope: delete it
+  in Keycloak so the MCP client registers again.
+- Local test client `potj-mcp-test`: public, direct access grants on,
+  default scopes `prompt:read organization`, optional `prompt:write` —
+  local realm only, for automated checks.
 - Local test users: `alice@leiden.test` (organization `leiden`),
   `bob@utrecht.test` (organization `utrecht`), password `test` — local only.
 
@@ -197,9 +248,17 @@ Environment: `DSN` (`postgresql://`), `ISSUER`, `AUDIENCE`
 (`prompt-gallery-api`), `URL` (`https://mcp.<domain>/`), `WEB_URL`
 (`https://www.<domain>`, the base of the `link` of `prompt_get`),
 `TRANSPORT=sse`, `PORT=8000`, `METRICS_PORT=9464`, optional `SSL_CERT_FILE`,
-`PROMPTS_EMBEDDING_URL` (as for the app) and
+`PROMPTS_EMBEDDING_URL` (as for the app),
 `REDIS_URL` (Valkey: `prompt_get` counts each prompt in the hash
-`mcp_prompt_access`).
+`mcp_prompt_access`) and `WEB_API_URL` (base of `POST /api/prompts/`;
+the chart leaves it unset, so it is `WEB_URL`: through the gateway, which
+the NetworkPolicies allow as for `auth.<domain>`).
+
+`prompt_create` (needs scope `prompt:write`; HTTP transport only, stdio has
+no user token): input `body` (required) and `title` (optional); forwards
+the caller's bearer token to `POST /api/prompts/` and answers with the
+created prompt plus its `link`. Until the website has the endpoint the
+tool answers that creating prompts is not available.
 
 HTTP: `GET /healthz` → 200 without DB; `GET /readyz` → 200 when the DB
 answers a ping. `/mcp` and `/.well-known/oauth-protected-resource` as now.
