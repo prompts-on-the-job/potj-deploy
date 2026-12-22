@@ -145,7 +145,7 @@ fi
 diff scripts/testdata/apply.shown.log - <<<"${shown}"
 
 step "shellcheck"
-shellcheck scripts/*.sh platform/*/install.sh
+shellcheck scripts/*.sh scripts/access-sql platform/*/install.sh
 
 if [ -z "${SKIP_MARKDOWN:-}" ]; then
   step "markdownlint"
