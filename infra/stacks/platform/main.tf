@@ -48,11 +48,6 @@ module "edge" {
   tem_domain = var.tem_domain
 }
 
-resource "scaleway_registry_namespace" "images" {
-  name      = local.name
-  is_public = false
-}
-
 # --- Cockpit: the metrics and logs Alloy pushes (stacks/addons) ------------------------
 
 resource "scaleway_cockpit_source" "metrics" {

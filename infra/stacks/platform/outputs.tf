@@ -24,10 +24,6 @@ output "smtp_host" {
   value = module.edge.smtp_host
 }
 
-output "registry_endpoint" {
-  value = scaleway_registry_namespace.images.endpoint
-}
-
 output "private_network_cidr" {
   value = var.private_network_cidr
 }

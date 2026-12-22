@@ -14,7 +14,7 @@ Each stage has its own state, applied in this order:
 
 | Stage | Creates | Needs |
 | --- | --- | --- |
-| `platform` | VPC, Kapsule, PostgreSQL, LB IPs, DNS, TEM, registry, Secret Manager secrets, Cockpit data sources | `bootstrap` |
+| `platform` | VPC, Kapsule, PostgreSQL, LB IPs, DNS, TEM, Secret Manager secrets, Cockpit data sources | `bootstrap` |
 | `addons` | Gateway API CRDs, cert-manager + Let's Encrypt, Traefik, ESO, Keycloak operator, Alloy (metrics and logs to Cockpit), Grafana dashboards, namespace `potj` | `platform` state |
 | `apps` | ExternalSecrets, `potj-gateway`, `potj-idm`, `potj` releases, rollout check + `helm test` | `addons`, images on ghcr.io |
 
@@ -145,9 +145,9 @@ tofu -chdir=infra/envs/staging/platform destroy
 rm ~/.kube/potj-staging
 ```
 
-Use the pool the error names. Afterwards only the three secrets from
-bootstrap stay in the project (`eso-credentials`, `registry-pull`,
-`smtp-credentials`). Staging secrets are generated again on every create.
+Use the pool the error names. Afterwards only the two secrets from
+bootstrap stay in the project (`eso-credentials`, `smtp-credentials`).
+Staging secrets are generated again on every create.
 
 ## Onboarding a municipality
 

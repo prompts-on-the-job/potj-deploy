@@ -78,13 +78,13 @@ CI keys.
 
 ## 4. Check the IAM permission sets
 
-`infra/bootstrap/main.tf` names the permission sets of the four IAM
+`infra/bootstrap/main.tf` names the permission sets of the three IAM
 applications (`local.applications`). Check that each name exists:
 
 ```sh
 scw iam permission-set list -o json | jq -r '.[].name' | sort > /tmp/sets
 for s in AllProductsFullAccess SecretManagerReadOnly SecretManagerSecretAccess \
-         TransactionalEmailEmailApiCreate ContainerRegistryReadOnly; do
+         TransactionalEmailEmailApiCreate; do
   grep -qx "$s" /tmp/sets && echo "ok      $s" || echo "MISSING $s"
 done
 ```
@@ -107,7 +107,7 @@ tofu -chdir=infra/bootstrap apply
 ```
 
 This creates the projects `potj-production` and `potj-staging`, a state
-bucket in each, and the IAM applications. The ESO, SMTP and registry keys
+bucket in each, and the IAM applications. The ESO and SMTP keys
 go straight into each project's Secret Manager. Then:
 
 ```sh
@@ -244,13 +244,13 @@ when they name a project. OpenTofu doesn't use it: the provider blocks
 set no organisation, so it is not a second source.
 
 **Check**: the key can read the environment's project, where bootstrap
-put three secrets:
+put two secrets:
 
 ```sh
 scw secret secret list region=nl-ams project-id=$project_id -o json | jq -r '.[].name'
 ```
 
-lists `eso-credentials`, `registry-pull` and `smtp-credentials`.
+lists `eso-credentials` and `smtp-credentials`.
 
 ## 9. Platform
 

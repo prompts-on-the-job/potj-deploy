@@ -56,7 +56,7 @@ charts stay: OpenTofu installs them with the `hashicorp/helm` provider's
 | Stage (own state) | What | Providers |
 | --- | --- | --- |
 | `bootstrap` | Scaleway projects, IAM applications and policies for CI, state buckets | `scaleway` (applied by a human, rarely) |
-| `platform` | VPC, Private Network, Kapsule, pools, PostgreSQL, File Storage, LB IPs, DNS, registry, TEM domain, Secret Manager secrets, Cockpit data sources | `scaleway`, `random` |
+| `platform` | VPC, Private Network, Kapsule, pools, PostgreSQL, File Storage, LB IPs, DNS, TEM domain, Secret Manager secrets, Cockpit data sources | `scaleway`, `random` |
 | `addons` | cert-manager, Traefik + GatewayClass, External Secrets Operator + `ClusterSecretStore` + `ExternalSecret`s, Keycloak operator, Alloy, Grafana dashboards, ClusterIssuer, namespace `potj` with pod security `restricted` | `helm`, `kubernetes`, `grafana` |
 | `apps` | The three releases from `charts/`: `potj-gateway`, then `potj-idm`, then `potj` (`depends_on` gives the order of `dev-up.sh`) | `helm` |
 
@@ -691,7 +691,7 @@ redesign.
 | PostgreSQL storage + backups | 20 GB SBS 5K, 14 daily backups | ~3 |
 | Valkey | In the cluster (§6) | 0 |
 | File Storage | 25 GB (minimum) | 4.03 |
-| Object Storage, Container Registry, Secret Manager | state, file backups, ~10 GB images, ~25 secrets | ~2 |
+| Object Storage, Secret Manager | state, file backups, ~25 secrets | ~2 |
 | DNS | External zone for `promptsonthejob.nl` ⁴ | 5.11 |
 | Transactional Email | Free tier | ~0 |
 | Cockpit | Scaleway-side metrics are free; those of gomcp (~1–5) and of two web pods (~13–20) cost €0.15 per million samples ⁶, the logs of `potj` €0.35 per GB | ~14–25 + logs |
@@ -732,7 +732,7 @@ had, use a `POP2-2C-8G` (`node_type_overrides`, ≈ €10 a month more).
 | Load balancer LB-S + IPv4 | 20.4 |
 | PostgreSQL `DB-PLAY2-NANO` + 20 GB | ≈ 34.5 |
 | File Storage 25 GB | 4.0 |
-| Registry, secrets, state, DNS zone | ≈ 7 |
+| Secrets, state, DNS zone | ≈ 7 |
 | Cockpit: metrics of one web pod (§13.1) | ≈ 7–10 |
 | **Total** | **≈ 120** |
 
