@@ -1,0 +1,5 @@
+# Immutable image tags of the applications, for staging and production.
+# A commit reaches production only after staging ran it (infra/README.md
+# "Production"), so production never runs versions staging has not run.
+kikos_image_tag: "0.19.0" # server, assets and embeddings, from the same build
+mcp_image_tag: "1.8.1" # gomcp, tested with kikos_image_tag

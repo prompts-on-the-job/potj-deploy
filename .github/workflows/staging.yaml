@@ -13,18 +13,21 @@ name: Staging
 #   merged into a branch other than main), unless another open PR holds
 #   staging.
 #
+# The deploy itself is deploy.yaml, the same as for production. When `main`
+# passed here, it is offered for production (production.yaml), which waits
+# for approval. A deployed PR is not.
+#
 # Only changes that affect a deploy start it (`paths`): charts/,
-# environments/, infra/, platform/ (Markdown aside), this workflow and the
-# scripts it runs. For a PR GitHub compares the whole PR with its
+# environments/, infra/, platform/ (Markdown aside), this workflow, deploy.yaml
+# and the scripts it runs. For a PR GitHub compares the whole PR with its
 # base, so a PR touching none of these can't deploy or take staging over;
 # a manual run always deploys main.
 #
 # Secrets come from the GitHub environment `staging`: SCW_ACCESS_KEY,
 # SCW_SECRET_KEY (the staging CI key), STATE_PASSPHRASE, LLM_API_KEY, and
 # MUNICIPALITIES_DEPLOY_KEY, which reads the municipality list from the
-# private repository prompts-on-the-job/municipalities (its main). A change
-# there starts nothing: run this workflow by hand. The log is public, so the
-# list is masked and the planned values are left out.
+# private repository prompts-on-the-job/municipalities (its main). The log is
+# public, so the list is masked and the planned values are left out.
 # Pull requests from forks get no secrets and a read-only token: labelling
 # one fails the run with an explanation, and it never holds staging.
 
@@ -37,7 +40,12 @@ on:
       - "infra/**"
       - "platform/**"
       - ".github/workflows/staging.yaml"
-      - "scripts/staging-apply.sh"
+      - ".github/workflows/deploy.yaml"
+      - "scripts/deploy-stage.sh"
+      - "scripts/protected-changes.jq"
+      - "scripts/backup-database*"
+      - "scripts/check-idp-secrets.py"
+      - "scripts/smoke.sh"
       - "scripts/apply-output.sh"
       - "scripts/mask-municipalities.py"
       - "!**/*.md"
@@ -49,7 +57,12 @@ on:
       - "infra/**"
       - "platform/**"
       - ".github/workflows/staging.yaml"
-      - "scripts/staging-apply.sh"
+      - ".github/workflows/deploy.yaml"
+      - "scripts/deploy-stage.sh"
+      - "scripts/protected-changes.jq"
+      - "scripts/backup-database*"
+      - "scripts/check-idp-secrets.py"
+      - "scripts/smoke.sh"
       - "scripts/apply-output.sh"
       - "scripts/mask-municipalities.py"
       - "!**/*.md"
@@ -166,97 +179,33 @@ jobs:
           esac
 
   deploy:
-    name: Deploy to staging
+    name: Staging
     needs: decide
     if: needs.decide.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
-    environment:
-      name: staging
-      url: https://www.promptsonthejob.dev
     permissions:
       contents: read
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      environment: staging
+      domain: promptsonthejob.dev
+      commit: ${{ needs.decide.outputs.ref }}
+      municipalities: main
+    secrets: inherit
+
+  report:
+    name: Report
+    needs: [decide, deploy]
+    if: always() && needs.decide.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
       pull-requests: write
-    # One deploy at a time; a newer pending run replaces an older pending one.
-    concurrency:
-      group: staging
-      cancel-in-progress: false
-    env:
-      TOFU_VERSION: 1.13.11
-      KUBECTL_VERSION: v1.37.2
-      KUBECTL_SHA256: c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
-      REF: ${{ needs.decide.outputs.ref }}
-      PR: ${{ needs.decide.outputs.pr }}
-      # No scw CLI profile: credentials, region and zone come from here and
-      # the provider blocks only (docs/runbooks/setup.md step 3).
-      SCW_CONFIG_PATH: /nonexistent/scw.yaml
-      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
-      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
-      TF_VAR_state_passphrase: ${{ secrets.STATE_PASSPHRASE }}
-      TF_VAR_llm_api_key: ${{ secrets.LLM_API_KEY }}
-      TF_IN_AUTOMATION: "1"
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ needs.decide.outputs.ref }}
-          persist-credentials: false
-
-      - name: Install OpenTofu and kubectl
-        run: |
-          base="https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}"
-          cd "$RUNNER_TEMP"
-          curl -fsSLO "$base/tofu_${TOFU_VERSION}_linux_amd64.tar.gz"
-          curl -fsSLO "$base/tofu_${TOFU_VERSION}_SHA256SUMS"
-          grep " tofu_${TOFU_VERSION}_linux_amd64.tar.gz$" "tofu_${TOFU_VERSION}_SHA256SUMS" | sha256sum -c -
-          tar xzf "tofu_${TOFU_VERSION}_linux_amd64.tar.gz" tofu
-          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
-          echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c -
-          chmod +x kubectl
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-
-      - uses: azure/setup-helm@v5.1.0
-
-      - name: Check the credentials
-        env:
-          MUNICIPALITIES_DEPLOY_KEY: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
-        run: |
-          missing=""
-          for v in SCW_ACCESS_KEY SCW_SECRET_KEY TF_VAR_state_passphrase TF_VAR_llm_api_key MUNICIPALITIES_DEPLOY_KEY; do
-            [ -n "${!v}" ] || missing="$missing $v"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::Missing in the GitHub environment staging:$missing (secrets SCW_ACCESS_KEY, SCW_SECRET_KEY, STATE_PASSPHRASE, LLM_API_KEY, MUNICIPALITIES_DEPLOY_KEY)"
-            exit 1
-          fi
-
-      - name: Check out the municipality lists
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: prompts-on-the-job/municipalities
-          ref: main
-          ssh-key: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
-          path: municipalities
-          persist-credentials: false
-
-      - name: Mask the municipality list
-        run: scripts/mask-municipalities.py municipalities/staging/municipalities.yaml
-
-      - name: Apply platform
-        run: scripts/staging-apply.sh platform
-
-      - name: Apply addons
-        run: scripts/staging-apply.sh addons
-
-      - name: Apply apps
-        run: scripts/staging-apply.sh apps
-
-      - name: Report
-        if: always()
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          STATUS: ${{ job.status }}
+          REF: ${{ needs.decide.outputs.ref }}
+          PR: ${{ needs.decide.outputs.pr }}
+          STATUS: ${{ needs.deploy.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           what="main"
@@ -268,3 +217,29 @@ jobs:
           fi
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           [ -z "$PR" ] || gh pr comment "$PR" -R "$REPO" --body "$msg"
+
+  # main passed in staging: record that on the commit, with the commit of the
+  # municipality lists, and offer both for production. production.yaml only
+  # accepts what has this status.
+  promote:
+    name: Offer for production
+    needs: [decide, deploy]
+    if: needs.decide.outputs.pr == ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.decide.outputs.ref }}
+          MUNICIPALITIES: ${{ needs.deploy.outputs.municipalities }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/statuses/$COMMIT" --silent \
+            -f state=success -f context=staging/verified \
+            -f description="municipalities $MUNICIPALITIES" -f target_url="$RUN_URL"
+          gh workflow run production.yaml -R "$REPO" --ref main \
+            -f commit="$COMMIT" -f municipalities="$MUNICIPALITIES"

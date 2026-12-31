@@ -1,0 +1,4 @@
+  module.platform.module.postgres.scaleway_rdb_instance.this (delete, create)
+  module.platform.random_password.generated["valkey"] (create, delete)
+  module.addons.kustomization_resource.keycloak_operator_crds["apiextensions.k8s.io/CustomResourceDefinition/_/keycloaks.k8s.keycloak.org"] (delete)
+  module.apps.kubectl_manifest.media (delete)

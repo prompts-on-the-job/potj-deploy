@@ -17,7 +17,7 @@ upgraded. Each change below ends with that Job.
 | --- | --- | --- |
 | Client secret | Secret Manager `idp-<slug>` → ExternalSecret → Kubernetes Secret | [1](#1-rotate-the-client-secret) |
 | Client ID, issuer, endpoints, `extraScopes`, e-mail domains | `<env>/municipalities.yaml` in the private repository `municipalities` | [2](#2-change-settings-in-git) |
-| Both (a new application in the IdP) | Both | 2, with the secret from 1 written before the apply |
+| Both (a new application in the IdP) | Both | 2, with the secret from 1 written before the merge |
 
 **Time it with the municipality.** An IdP usually lets the old and the
 new secret both work for a while (Entra ID: two client secrets side by
@@ -136,26 +136,20 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
    [Change a user's e-mail address](#change-a-users-e-mail-address).
 
 2. If the IdP gives a new client secret too, write it now, as in section
-   1, steps 1 and 2: the apply below reads the Kubernetes Secret.
+   1, steps 1 to 3: the deploy below reads the Kubernetes Secret.
 
 3. Commit, push and open a pull request there. Say in the description what
    changes on the municipality's side and when.
 
-4. After review, merge and apply from an up-to-date `main` of both
-   repositories:
+4. After review, merge. That starts a deploy, first to staging. For a change
+   in `production/municipalities.yaml`, have the
+   [Production](https://github.com/prompts-on-the-job/potj-deploy/actions/workflows/production.yaml)
+   run that follows approved, at the moment agreed with the municipality.
 
-   ```sh
-   git switch main && git pull
-   git -C municipalities switch main && git -C municipalities pull
-   tofu -chdir=infra/envs/$env/apps apply
-   ```
+   It updates the `potj-idm` release (and `potj`, which reads the same list).
+   Its upgrade runs the `potj-idm-config` Job.
 
-   The plan updates the `potj-idm` release (and `potj`, which reads the
-   same list). Its upgrade runs the `potj-idm-config` Job. If a new
-   secret was written in step 2, force the ExternalSecret first (section
-   1, step 3), or the Job may still see the old value.
-
-   **Check**: the apply ends with `Apply complete!`, and
+   **Check**: the run is green, and
    `kubectl -n potj logs job/potj-idm-config` shows no error.
 
 ## 3. Verify
@@ -288,7 +282,7 @@ off.
 
 **To go back**: in Secret Manager, disable the new version so the
 previous one is the latest enabled, then section 1, steps 3 and 4. For a
-setting, revert the pull request and apply `apps`.
+setting, revert the pull request, which deploys again.
 
 ## Completion checklist
 

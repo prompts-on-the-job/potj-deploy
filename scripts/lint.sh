@@ -144,6 +144,12 @@ if grep -q 'secret-value' <<<"${shown}"; then
 fi
 diff scripts/testdata/apply.shown.log - <<<"${shown}"
 
+step "a deploy stops on protected resources and backs up what it migrates"
+diff scripts/testdata/changes.protected.txt \
+  <(jq -r -f scripts/protected-changes.jq scripts/testdata/changes.json)
+diff <(printf 'keycloak\npotj\n') \
+  <(jq -r -f scripts/backup-databases.jq scripts/testdata/changes.json)
+
 step "shellcheck"
 shellcheck scripts/*.sh platform/*/install.sh
 

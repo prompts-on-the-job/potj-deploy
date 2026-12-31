@@ -123,8 +123,8 @@ Known limitations, and how they are handled:
 
 Onboarding a municipality becomes: a pull request edits
 `production/municipalities.yaml` in the private repository
-`prompts-on-the-job/municipalities`; after the merge, `tofu plan` shows the
-changed values for `potj` and `potj-idm`, and `tofu apply` applies them.
+`prompts-on-the-job/municipalities`; the merge starts a deploy, which after
+approval updates `potj` and `potj-idm`.
 
 ## 3. Repository layout
 
@@ -627,9 +627,17 @@ and in-flight socket messages, nothing durable. No chart change is needed.
 
 | Trigger | Job |
 | --- | --- |
-| Pull request touching `infra/` | fmt, validate, tflint, security scan, `tofu plan` for staging and production, plan as PR comment |
-| Pull request touching `charts/` or `environments/` | `tofu plan` of `apps` for both environments, as a PR comment |
-| Merge to `main` | `tofu apply` staging (`platform` → `addons` → `apps`, the stages that changed); production waits for a reviewer in a GitHub environment |
+| Pull request | Lint: charts, scripts, `tofu fmt` and `validate` |
+| Pull request with the label `deploy-staging` | Deploy to staging |
+| Merge to `main`, here or in `municipalities` | Deploy to staging, then offer the same commit for production |
+| Approval by a reviewer of the GitHub environment `production` | Deploy to production |
+
+Decided 2026-12-31: the reviewer approves before the production plan is
+made, not after. Making the plan needs the state passphrase, and the state
+holds the cluster's admin credentials, so a plan job without approval would
+give them to everyone who can merge. Instead the deploy stops by itself when
+a plan deletes or replaces protected resources, and every applied plan is
+stored ([infra/README.md](../infra/README.md#deploying-an-environment)).
 
 ## 11. Haven compliance on this setup
 

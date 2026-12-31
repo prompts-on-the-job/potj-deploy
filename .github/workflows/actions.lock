@@ -3,6 +3,9 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/deploy.yaml':
+        - 'actions/checkout@v7.0.1'
+        - 'azure/setup-helm@v5.1.0'
     '.github/workflows/e2e.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
@@ -11,9 +14,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'azure/setup-helm@v5.1.0'
         - 'davidanson/markdownlint-cli2-action@v25.1.0'
-    '.github/workflows/staging.yaml':
-        - 'actions/checkout@v7.0.1'
-        - 'azure/setup-helm@v5.1.0'
+    '.github/workflows/production.yaml': []
+    '.github/workflows/staging.yaml': []
 dependencies:
     'actions/checkout@v7.0.1':
         ref: 'v7.0.1'

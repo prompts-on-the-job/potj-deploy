@@ -1,0 +1,143 @@
+name: Deploy
+
+# Deploys one commit to one environment. Called by staging.yaml and
+# production.yaml, so that staging tests the way production is deployed too.
+#
+# Each stage applies a plan that is first stored in the environment's state
+# bucket (scripts/deploy-stage.sh, infra/README.md "Stored plans").
+#
+# Secrets come from the GitHub environment, which for production only gives
+# them after approval: SCW_ACCESS_KEY, SCW_SECRET_KEY (the environment's CI
+# key), STATE_PASSPHRASE, LLM_API_KEY, and MUNICIPALITIES_DEPLOY_KEY, which
+# reads prompts-on-the-job/municipalities.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: staging or production
+        type: string
+        required: true
+      domain:
+        type: string
+        required: true
+      commit:
+        description: Commit of this repository
+        type: string
+        required: true
+      municipalities:
+        description: Commit or branch of the municipality lists
+        type: string
+        required: true
+      allow_replace:
+        description: Also apply plans that delete or replace protected resources
+        type: boolean
+        default: false
+    outputs:
+      municipalities:
+        description: Commit of the municipality lists that was deployed
+        value: ${{ jobs.deploy.outputs.municipalities }}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://www.${{ inputs.domain }}
+    # One deploy at a time; a newer pending run replaces an older pending one.
+    concurrency:
+      group: ${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      municipalities: ${{ steps.lists.outputs.commit }}
+    env:
+      TOFU_VERSION: 1.13.11
+      KUBECTL_VERSION: v1.37.2
+      KUBECTL_SHA256: c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
+      ENVIRONMENT: ${{ inputs.environment }}
+      ALLOW_REPLACE: ${{ inputs.allow_replace }}
+      # No scw CLI profile: credentials, region and zone come from here and
+      # the provider blocks only (docs/runbooks/setup.md step 3).
+      SCW_CONFIG_PATH: /nonexistent/scw.yaml
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.SCW_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      TF_VAR_state_passphrase: ${{ secrets.STATE_PASSPHRASE }}
+      TF_VAR_llm_api_key: ${{ secrets.LLM_API_KEY }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      - name: Install OpenTofu and kubectl
+        run: |
+          base="https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/tofu_${TOFU_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "$base/tofu_${TOFU_VERSION}_SHA256SUMS"
+          grep " tofu_${TOFU_VERSION}_linux_amd64.tar.gz$" "tofu_${TOFU_VERSION}_SHA256SUMS" | sha256sum -c -
+          tar xzf "tofu_${TOFU_VERSION}_linux_amd64.tar.gz" tofu
+          curl -fsSLo kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  kubectl" | sha256sum -c -
+          chmod +x kubectl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - uses: azure/setup-helm@v5.1.0
+
+      - name: Check the credentials
+        env:
+          MUNICIPALITIES_DEPLOY_KEY: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
+        run: |
+          missing=""
+          for v in SCW_ACCESS_KEY SCW_SECRET_KEY TF_VAR_state_passphrase TF_VAR_llm_api_key MUNICIPALITIES_DEPLOY_KEY; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the GitHub environment ${ENVIRONMENT}:$missing (secrets SCW_ACCESS_KEY, SCW_SECRET_KEY, STATE_PASSPHRASE, LLM_API_KEY, MUNICIPALITIES_DEPLOY_KEY)"
+            exit 1
+          fi
+
+      - name: Check out the municipality lists
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: prompts-on-the-job/municipalities
+          ref: ${{ inputs.municipalities }}
+          ssh-key: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
+          path: municipalities
+          persist-credentials: false
+
+      - name: Mask the municipality list
+        run: scripts/mask-municipalities.py "municipalities/${ENVIRONMENT}/municipalities.yaml"
+
+      - name: Identify this deploy
+        id: lists
+        run: |
+          echo "commit=$(git -C municipalities rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "DEPLOY_ID=$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+
+      - name: Deploy platform
+        run: scripts/deploy-stage.sh "$ENVIRONMENT" platform
+
+      - name: Check the IdP client secrets
+        run: |
+          scripts/check-idp-secrets.py "municipalities/${ENVIRONMENT}/municipalities.yaml" \
+            "$(tofu -chdir="infra/envs/${ENVIRONMENT}/platform" output -raw project_id)"
+
+      - name: Deploy addons
+        run: scripts/deploy-stage.sh "$ENVIRONMENT" addons
+
+      - name: Deploy apps
+        run: scripts/deploy-stage.sh "$ENVIRONMENT" apps
+
+      - name: Smoke test
+        env:
+          DOMAIN: ${{ inputs.domain }}
+        run: scripts/smoke.sh "$DOMAIN"

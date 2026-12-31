@@ -3,26 +3,31 @@
 | | |
 | --- | --- |
 | **When** | A new release of prompts-on-the-job (server, assets and embeddings images), a new gomcp (potj-mcp) release, or both |
-| **Who** | Someone with the environment's CI key and state passphrase; a second person reviews the pull request |
-| **Duration** | 30–60 minutes for production, plus about an hour when rehearsing in staging |
+| **Who** | Someone who can merge in this repository; a reviewer of the GitHub environment `production` approves the deploy |
+| **Duration** | 30–60 minutes, most of it waiting for the deploys |
 | **Impact** | Rolling update, no downtime expected. Migrations run before any new pod starts; if they fail, the old pods keep serving. |
-| **Rollback** | Set the previous tags and apply again (see [Rolling back](#rolling-back)), as long as the release's migrations are backwards compatible |
+| **Rollback** | Set the previous tags and deploy again (see [Rolling back](#rolling-back)), as long as the release's migrations are backwards compatible |
 
 Both applications are one Helm release (`potj`, chart
 `charts/prompts-on-the-job`), applied by the OpenTofu `apps` stage. A
-version is two values in `infra/envs/<env>/apps/terraform.tfvars`:
+version is two values in `infra/versions.yaml`, for staging and production
+together:
 
-```hcl
-kikos_image_tag = "0.4.0"  # server, assets and embeddings, always the same release
-mcp_image_tag   = "0.1.0"  # gomcp, tested with kikos_image_tag
+```yaml
+kikos_image_tag: "0.4.0" # server, assets and embeddings, always the same release
+mcp_image_tag: "0.1.0" # gomcp, tested with kikos_image_tag
 ```
+
+GitHub Actions deploys them, first to staging and after approval to
+production ([infra/README.md](../../infra/README.md#deploying-an-environment)).
 
 The cluster pulls the public images from ghcr.io. Run every command from
 the root of the potj-deploy checkout.
 
 ## What happens during an apply
 
-1. `tofu apply` upgrades the `potj` release with the new tags.
+1. The database is backed up, and OpenTofu upgrades the `potj` release with
+   the new tags.
 2. Helm runs the `pre-upgrade` hook Jobs with the **new** server image:
    `potj-db-init` (extensions, schemas, grants), then `potj-setup`
    (`migrate`, `potj_hubs_sync`, `kik_setup`). Helm waits for both.
@@ -40,7 +45,8 @@ for one release (expand/contract, plan §4.3).
 
 Start with the credentials block of the
 [setup runbook, step 8](setup.md#8-credentials-for-the-environment), for
-the environment you upgrade (`env=staging` or `env=production`), and:
+the environment you want to look into (`env=staging` or `env=production`).
+Only the checks need them, not the deploy. And:
 
 ```sh
 export KUBECONFIG=~/.kube/potj-$env
@@ -54,7 +60,7 @@ and `potj-mcp`.
 What runs now:
 
 ```sh
-grep _tag infra/envs/$env/apps/terraform.tfvars
+grep _tag infra/versions.yaml
 kubectl -n potj get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
 ```
 
@@ -68,7 +74,8 @@ current version to the new one, and look for:
   (the contract half of expand/contract). Such a release must not be
   combined with the one that stopped using them;
 - **new or changed settings** (`KIK_*`): add them to
-  `environments/$env/app.yaml`, or to the chart if they need a Secret;
+  `environments/<env>/app.yaml` of both environments, or to the chart if
+  they need a Secret;
 - **another embedding model**: also follow
   [its runbook](change-embedding-model.md), from step 6;
 - **changes to the tables gomcp reads** (prompts in the hub schemas):
@@ -87,8 +94,7 @@ mcp_image_tag=0.1.0     # potj-mcp, no "v"
 ```
 
 **Check**: you can say for this upgrade whether it has migrations, new
-settings and gomcp changes. When it contracts the schema, or you are not
-sure, plan the staging rehearsal (step 5).
+settings and gomcp changes.
 
 ## 3. Check the images
 
@@ -110,84 +116,62 @@ Set it back to `false` when rolling back to 0.2.2 or older.
 
 ## 4. Change the tags
 
-On a branch, set the new values in
-`infra/envs/$env/apps/terraform.tfvars` (and any settings from step 2):
+On a branch, set the new values in `infra/versions.yaml` (and any settings
+from step 2):
 
 ```sh
-git switch -c upgrade-$env-$kikos_image_tag
-sed -i '' -e "s/^kikos_image_tag .*/kikos_image_tag = \"$kikos_image_tag\"/" \
-          -e "s/^mcp_image_tag .*/mcp_image_tag   = \"$mcp_image_tag\"/" \
-  infra/envs/$env/apps/terraform.tfvars    # GNU sed: -i without ''
-tofu -chdir=infra/envs/$env/apps init
-tofu -chdir=infra/envs/$env/apps plan
+git switch -c upgrade-$kikos_image_tag
+sed -i '' -e "s/^kikos_image_tag: \"[^\"]*\"/kikos_image_tag: \"$kikos_image_tag\"/" \
+          -e "s/^mcp_image_tag: \"[^\"]*\"/mcp_image_tag: \"$mcp_image_tag\"/" \
+  infra/versions.yaml    # GNU sed: -i without ''
 ```
-
-**Check**: the plan updates `helm_release.app` in place (the image tags,
-plus anything you changed in `app.yaml`) and replaces
-`terraform_data.verify`. Nothing else. **Stop** if it wants to change
-`idm` or `gateway`, or to destroy anything, and find out why first: the
-branch may be behind `main`, or someone applied without committing.
 
 Commit, push and open a pull request. Put in its description the versions
-(old → new), what step 2 found, and whether staging is rehearsed.
+(old → new) and what step 2 found.
 
-## 5. Rehearse in staging (when step 2 asks for it)
+**Check**: `git diff origin/main` shows only the tags and the settings you
+meant to change.
 
-Staging keeps running, so test the upgrade path from the versions
-production runs now:
+## 5. Try it in staging
 
-1. If staging runs other versions than production, set the tags
-   production runs now in `infra/envs/staging/apps/terraform.tfvars` on
-   your branch, open the pull request and add the label
-   `deploy-staging` (infra/README.md "Staging").
-2. Sign in, create a few prompts, and call a tool through MCP, so the
-   migrations have data to work on.
-3. Push the new tags to the pull request: it deploys again. Watch it as
-   in step 7, or in the deploy run linked from the PR.
-4. Check as in step 8.
+Add the label `deploy-staging` to the pull request
+([infra/README.md](../../infra/README.md#staging)). When step 2 found
+migrations or you are not sure:
 
-Commit the staging tags in the same pull request.
+1. before adding the label, sign in to staging, create a few prompts and call
+   a tool through MCP, so the migrations have data to work on;
+2. after the deploy, check as in step 8.
 
-**Check**: the upgrade applied without errors and step 8 passes in
-staging.
+**Check**: the deploy run is green. Its log should update
+`module.apps.helm_release.app` in place and replace
+`terraform_data.verify`. **Stop** if it changed `idm` or `gateway`, or
+destroyed anything, and find out why first.
 
-## 6. Back up the database
+## 6. Merge
 
-Production only. Scaleway's daily backups give a 24-hour RPO; a backup
-right before the upgrade makes a restore lose minutes instead:
+Merging deploys `main` to staging again. When that passes, a
+[Production](https://github.com/prompts-on-the-job/potj-deploy/actions/workflows/production.yaml)
+run waits for approval. If another pull request holds staging, it has to give
+staging up first.
 
-```sh
-instance=$(scw rdb instance list name=potj-$env region=nl-ams -o json | jq -r '.[0].id')
-scw rdb backup create region=nl-ams instance-id="$instance" database-name=potj \
-  name="pre-upgrade-$kikos_image_tag" \
-  expires-at="$(date -u -v+30d +%Y-%m-%dT%H:%M:%SZ)" --wait
-  # GNU date: date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ
-```
+**Check**: the summary of the waiting run shows the new versions.
 
-**Check**: `scw rdb backup list region=nl-ams instance-id="$instance"`
-shows `pre-upgrade-<version>` with status `ready`.
+## 7. Approve
 
-## 7. Apply
+A reviewer opens the run and approves it: *Review deployments* →
+`production` → *Approve and deploy*. The deploy backs up the database `potj`
+first (`pre-deploy-<deploy>`, kept 30 days); Scaleway's daily backups alone
+would give a 24-hour RPO.
 
-After the pull request is approved and merged, from an up-to-date `main`:
-
-```sh
-git switch main && git pull
-tofu -chdir=infra/envs/$env/apps apply
-```
-
-Watch it in a second terminal:
+It takes 5–15 minutes, depending on the migrations, and ends with the rollout
+check, `helm test` and the smoke test. To watch it in the cluster:
 
 ```sh
 kubectl -n potj get jobs,pods -w
 kubectl -n potj logs -f job/potj-setup      # migrations and the hub sync
 ```
 
-The apply takes 5–15 minutes, depending on the migrations. It ends with
-the rollout check and `helm test`.
-
-**Check**: the apply ends with `Apply complete!`, without an error from
-`terraform_data.verify`.
+**Check**: the run is green.
 
 ## 8. Verify
 
@@ -219,16 +203,14 @@ Pick the case that matches.
 Job's log shows the error). Helm stopped before touching the
 Deployments, so the old version is still serving. PostgreSQL runs each
 Django migration in a transaction, so a failed migration leaves no half
-change. Fix the cause or go back to the old tags (below), and apply again.
+change. Fix the cause or go back to the old tags (below), and deploy again.
 
 **New pods don't become ready, or `helm test` fails.** Go back to the old
-tags: revert the merge commit (pull request), check that the plan only
-changes the tags back, and apply:
-
-```sh
-git revert -m 1 <merge commit>
-tofu -chdir=infra/envs/$env/apps apply
-```
+tags: revert the pull request (*Revert* on its page) and merge that. It goes
+through staging and the approval like any change. When production can't wait
+for that, run the Production workflow by hand with the previous commit
+([infra/README.md](../../infra/README.md#production)), and revert afterwards:
+otherwise the next deploy brings the new version back.
 
 The old version runs against the migrated schema, which works when the
 release's migrations were backwards compatible (step 2). The setup Job
@@ -242,10 +224,10 @@ repository then stay in agreement with the cluster.
 continue with one of the cases above.
 
 **The data is damaged, or the old version can't run on the new schema.**
-This means restoring the backup from step 6, and losing everything written
+This means restoring the backup the deploy made, and losing everything written
 since. Decide this with the team first. Stop writes
 (`kubectl -n potj scale deploy/potj-web deploy/potj-mcp --replicas=0`),
-restore `pre-upgrade-<version>` (step 6) in the console (**Managed Databases →
+restore `pre-deploy-<deploy>` (step 7) in the console (**Managed Databases →
 Backups → Restore**), then roll back the tags as above. A full restore
 runbook is still to be written
 ([#4](https://github.com/prompts-on-the-job/potj-deploy/issues/4)).
@@ -254,9 +236,8 @@ runbook is still to be written
 
 - [ ] Versions, migrations, settings and gomcp compatibility reviewed
 - [ ] Images published on ghcr.io
-- [ ] Pull request reviewed and merged
-- [ ] Rehearsed in staging, when step 2 asked for it; staging destroyed
-- [ ] Production: `pre-upgrade-<version>` backup ready
-- [ ] Apply complete, `helm test` passed
+- [ ] Tried in staging
+- [ ] Pull request merged
+- [ ] Production run approved and green
 - [ ] Sign-in and an MCP tool call work
 - [ ] Upgrade announced
