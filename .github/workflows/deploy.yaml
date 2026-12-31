@@ -105,14 +105,24 @@ jobs:
             exit 1
           fi
 
+      # Not actions/checkout: that prints the subject of the commit, which can
+      # name a municipality, and nothing is masked yet.
       - name: Check out the municipality lists
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: prompts-on-the-job/municipalities
-          ref: ${{ inputs.municipalities }}
-          ssh-key: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
-          path: municipalities
-          persist-credentials: false
+        env:
+          MUNICIPALITIES_DEPLOY_KEY: ${{ secrets.MUNICIPALITIES_DEPLOY_KEY }}
+          MUNICIPALITIES_REF: ${{ inputs.municipalities }}
+          # https://api.github.com/meta, ssh_keys
+          GITHUB_HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        run: |
+          ssh="$(mktemp -d)"
+          trap 'rm -rf "$ssh"' EXIT
+          (umask 077 && printf '%s\n' "$MUNICIPALITIES_DEPLOY_KEY" > "$ssh/key")
+          echo "$GITHUB_HOST_KEY" > "$ssh/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh/known_hosts"
+          git init -q municipalities
+          git -C municipalities fetch -q --depth 1 \
+            git@github.com:prompts-on-the-job/municipalities.git "$MUNICIPALITIES_REF"
+          git -C municipalities checkout -q --detach FETCH_HEAD
 
       - name: Mask the municipality list
         run: scripts/mask-municipalities.py "municipalities/${ENVIRONMENT}/municipalities.yaml"
