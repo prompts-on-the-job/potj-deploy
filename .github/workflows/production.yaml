@@ -1,0 +1,125 @@
+name: Production
+
+# Deploys to production (https://www.promptsonthejob.nl, infra/README.md
+# "Production"). staging.yaml starts it for every commit of main that passed
+# in staging; it then waits for a reviewer of the GitHub environment
+# `production`. Until the approval no job here has production's secrets.
+#
+# By hand: with an earlier commit that passed in staging, to go back to it, or
+# with allow_replace after a deploy stopped on protected resources.
+
+run-name: "Production: ${{ inputs.commit }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit of main that passed in staging (full SHA)
+        type: string
+        required: true
+      municipalities:
+        description: Commit of the municipality lists staging ran with (full SHA)
+        type: string
+        required: true
+      allow_replace:
+        description: Also apply plans that delete or replace databases, secrets and the like
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # to cancel superseded runs
+      contents: read
+      statuses: read
+    steps:
+      - name: Passed in staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit }}
+          MUNICIPALITIES: ${{ inputs.municipalities }}
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || refuse "Run this workflow from main, not ${GITHUB_REF}."
+          for sha in "$COMMIT" "$MUNICIPALITIES"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "Not a full commit SHA: ${sha}"
+          done
+          case "$(gh api "repos/$REPO/compare/${COMMIT}...main" -q .status)" in
+            ahead | identical) ;;
+            *) refuse "${COMMIT} is not on main." ;;
+          esac
+          # Only a workflow of this repository can set a status as this user.
+          passed="$(gh api "repos/$REPO/commits/${COMMIT}/statuses" --paginate \
+            | jq -r --arg lists "municipalities ${MUNICIPALITIES}" '.[]
+              | select(.context == "staging/verified" and .state == "success"
+                  and .creator.login == "github-actions[bot]" and .description == $lists)
+              | .target_url' | sed -n 1p)"
+          [ -n "$passed" ] || refuse "${COMMIT} did not pass in staging with these municipality lists."
+          echo "Passed in staging: ${passed}"
+          echo "PASSED=${passed}" >> "$GITHUB_ENV"
+
+      - name: Cancel older runs that wait for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run list -R "$REPO" --workflow production.yaml --status waiting --json databaseId \
+            -q ".[].databaseId | select(. < ${GITHUB_RUN_ID})" \
+            | while read -r run; do
+                echo "Superseded: run ${run}"
+                gh run cancel "$run" -R "$REPO" || true
+              done
+
+      - name: Summary for the reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ inputs.commit }}
+          MUNICIPALITIES: ${{ inputs.municipalities }}
+          ALLOW_REPLACE: ${{ inputs.allow_replace }}
+        run: |
+          set -euo pipefail
+          versions() { gh api "repos/$REPO/contents/infra/versions.yaml?ref=$1" -H 'Accept: application/vnd.github.raw' | grep -E '^[a-z]'; }
+          last="$(gh run list -R "$REPO" --workflow production.yaml --status success --limit 1 \
+            --json displayTitle -q '.[0].displayTitle // "" | ltrimstr("Production: ")')"
+          {
+            echo "### Deploy \`${COMMIT:0:12}\` to production"
+            echo
+            if [ -n "$last" ]; then
+              echo "- Changes: [\`${last:0:12}\` → \`${COMMIT:0:12}\`](https://github.com/${REPO}/compare/${last}...${COMMIT})"
+            else
+              echo "- **First deploy**: creates the production environment."
+            fi
+            echo "- [Passed in staging](${PASSED})"
+            echo "- Municipality lists: [\`${MUNICIPALITIES:0:12}\`](https://github.com/prompts-on-the-job/municipalities/commits/${MUNICIPALITIES})"
+            if [ "$ALLOW_REPLACE" = true ]; then
+              echo "- **allow_replace**: this may delete or replace databases, secrets and other protected resources."
+            fi
+            echo
+            echo '```yaml'
+            [ -z "$last" ] || { echo "# now"; versions "$last"; }
+            echo "# new"
+            versions "$COMMIT"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Production
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yaml
+    with:
+      environment: production
+      domain: promptsonthejob.nl
+      commit: ${{ inputs.commit }}
+      municipalities: ${{ inputs.municipalities }}
+      allow_replace: ${{ inputs.allow_replace }}
+    secrets: inherit

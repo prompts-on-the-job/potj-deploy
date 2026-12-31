@@ -151,7 +151,7 @@ and there is a new gomcp image.
 
 ## 6. Deploy
 
-Follow the [upgrade runbook](upgrade-apps.md), and rehearse in staging. Do
+Follow the [upgrade runbook](upgrade-apps.md), and try it in staging. Approve
 production outside office hours. During the rollout old and new pods run
 side by side; searches then look at the words only.
 

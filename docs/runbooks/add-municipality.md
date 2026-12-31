@@ -152,7 +152,7 @@ git -C municipalities switch -c municipality-$slug
    name they give; it is asked for on top of the three, never instead.
 
    `administrators` needs a prompts-on-the-job release newer than 0.12.1
-   (`kikos_image_tag` in `infra/envs/$env/apps/terraform.tfvars`); an older
+   (`kikos_image_tag` in `infra/versions.yaml`); an older
    one ignores it without a message. The addresses get the admin role only
    while the hub has no administrator: see
    [Administrators](#administrators). Each must be in one of the entry's
@@ -171,18 +171,20 @@ git -C municipalities switch -c municipality-$slug
 
 Commit and push in `municipalities/`, and open a pull request there. The
 client secret is not in it. Have a second person review it: GitHub doesn't
-enforce that in that repository. Merge it before the next step, which reads
-its `main`.
+enforce that in that repository.
 
 ## 5. Create the secret
 
-After the merge, apply `platform`. It creates the secret `idp-<slug>` in
-Secret Manager, without a value, and should change nothing else:
+Merge the pull request. That starts a deploy: first to staging, and then a
+[Production](https://github.com/prompts-on-the-job/potj-deploy/actions/workflows/production.yaml)
+run that waits for approval. Have it approved for an entry in
+`production/municipalities.yaml`.
 
-```sh
-git -C municipalities switch main && git -C municipalities pull
-tofu -chdir=infra/envs/$env/platform apply
-```
+The deploy creates the secret `idp-<slug>` in Secret Manager, without a value.
+It then stops at *Check the IdP client secrets*, before it touches the
+applications. That is expected: a person has to write the value.
+
+**Check**: the run failed at that step, not at an earlier one.
 
 Write the client secret into it, without putting it on the command line
 or in the shell history:
@@ -202,18 +204,10 @@ The value is the bare secret, not JSON.
 scw secret version list "$id" region=nl-ams -o json | jq -r '.[] | "\(.revision) \(.status)"'
 ```
 
-**Stop** if `apps` is applied before this: the realm config Job then
-finds no Kubernetes Secret and fails (see [If it fails](#if-it-fails)).
+## 6. Finish the deploy
 
-## 6. Apply the apps
-
-From an up-to-date `main` of both repositories:
-
-```sh
-git switch main && git pull
-git -C municipalities switch main && git -C municipalities pull
-tofu -chdir=infra/envs/$env/apps apply
-```
+In the run that stopped: *Re-run failed jobs*. A production run has to be
+approved again.
 
 The plan creates the `idp-<slug>` ExternalSecret and updates the
 `potj-idm` and `potj` releases. During the apply:
@@ -232,7 +226,7 @@ kubectl -n potj logs -f job/potj-idm-config
 kubectl -n potj logs -f job/potj-setup
 ```
 
-**Check**: the apply ends with `Apply complete!` and `helm test` passed.
+**Check**: the run is green.
 
 ## 7. Verify
 
@@ -361,11 +355,11 @@ kubectl -n potj logs job/potj-setup | grep -i "$slug"
 
 ## Deactivating a municipality
 
-Set `active: false` on its entry and apply `apps`. The organization and
-IdP are disabled, so nobody of that municipality can sign in, and the hub
-is deactivated. No data is deleted: the schema `org_<slug>` and its
-uploads stay. Keep the entry in the list with `active: false`; deleting
-the data is a separate decision, outside this runbook.
+Set `active: false` on its entry and merge that, which starts a deploy. The
+organization and IdP are disabled, so nobody of that municipality can sign
+in, and the hub is deactivated. No data is deleted: the schema `org_<slug>`
+and its uploads stay. Keep the entry in the list with `active: false`;
+deleting the data is a separate decision, outside this runbook.
 
 ## Completion checklist
 
@@ -373,7 +367,7 @@ the data is a separate decision, outside this runbook.
 - [ ] Application registered in the municipality's IdP with the redirect URI
 - [ ] Entry reviewed and merged in the private repository
 - [ ] Client secret in Secret Manager, nowhere else
-- [ ] `apps` applied, `helm test` passed
+- [ ] Deploy run green
 - [ ] Organization and IdP enabled in Keycloak
 - [ ] No warnings about administrators in the `potj-setup` log
 - [ ] Test user signed in through the municipality's IdP and saw the hub

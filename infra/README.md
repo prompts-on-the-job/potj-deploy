@@ -8,6 +8,7 @@ bootstrap/          projects, state buckets, IAM applications (applied by a huma
 modules/            network, kapsule, postgres, edge (LB IPs, DNS, TEM), secrets
 stacks/             platform | addons | apps: one per stage, provider-agnostic
 envs/<env>/<stage>/ backend, encryption, providers, tfvars; calls stacks/<stage>
+versions.yaml       image tags of the applications, for both environments
 ```
 
 Each stage has its own state, applied in this order:
@@ -36,8 +37,9 @@ Requirements: OpenTofu ≥ 1.11, `kubectl` and `helm` on the `PATH` (the
 The lists of staging and production are in the private repository
 [municipalities](https://github.com/prompts-on-the-job/municipalities).
 `platform` and `apps` read them from `municipalities/<env>/` in this
-checkout, which git ignores. Get them before planning, and `git pull` there
-before every apply:
+checkout, which git ignores. The workflows check them out themselves. On a
+workstation, get them before planning, and `git pull` there before every
+apply:
 
 ```sh
 git clone git@github.com:prompts-on-the-job/municipalities.git municipalities
@@ -53,23 +55,106 @@ moving the DNS of both domains to Scaleway, the first apply of each stage,
 the database spike, images, the Keycloak administrators) and
 [upgrading the applications](../docs/runbooks/upgrade-apps.md).
 
-## Applying an environment
+## Deploying an environment
 
-```sh
-export SCW_CONFIG_PATH="$HOME/.config/scw/none.yaml"
-export SCW_ACCESS_KEY=... SCW_SECRET_KEY=...
-export AWS_ACCESS_KEY_ID=$SCW_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$SCW_SECRET_KEY
-export GRAFANA_HTTP_HEADERS="{\"X-Auth-Token\": \"$SCW_SECRET_KEY\"}"
-export TF_VAR_state_passphrase=... TF_VAR_llm_api_key=...
-for stage in platform addons apps; do
-  tofu -chdir=infra/envs/production/$stage init
-  tofu -chdir=infra/envs/production/$stage apply
-done
+GitHub Actions deploys both environments. A commit on `main` goes to staging
+first, and from there, after approval, to production:
+
+```text
+merge to main → staging.yaml → deploy.yaml (staging) → production.yaml
+              → a reviewer approves → deploy.yaml (production)
 ```
 
-The cluster pulls the public images from ghcr.io
-([docs/interfaces.md](../docs/interfaces.md#images)), with the tags in
-`envs/<env>/apps/terraform.tfvars`.
+`deploy.yaml` deploys `platform`, `addons` and `apps` with
+`scripts/deploy-stage.sh`, and then checks the public side with
+`scripts/smoke.sh`. For each stage the script:
+
+1. makes a plan;
+2. stops when the plan deletes or replaces something that holds data or
+   identity, such as the database, the cluster or a secret
+   (`scripts/protected-changes.jq`). On staging it only warns;
+3. stores the plan ([Stored plans](#stored-plans)). Without a stored plan
+   nothing is applied;
+4. backs up the database a changed release may migrate: `potj` for the
+   application, `keycloak` for Keycloak or its operator (kept 30 days, on
+   staging 7);
+5. applies that plan, and stores the result.
+
+Both environments run the versions in `infra/versions.yaml`. The cluster
+pulls the public images from ghcr.io
+([docs/interfaces.md](../docs/interfaces.md#images)).
+
+From a workstation, with the credentials of
+[setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment)
+(use this for production only when GitHub Actions can't be used: it skips
+staging and the approval):
+
+```sh
+for stage in platform addons apps; do scripts/deploy-stage.sh $env $stage; done
+scripts/smoke.sh promptsonthejob.dev
+```
+
+### Production
+
+`.github/workflows/production.yaml` deploys to `promptsonthejob.nl`. The
+Staging workflow starts it for every commit of `main` that passed there. The
+run then waits for a reviewer:
+
+- **Approving:** GitHub mails the reviewers. The run's summary shows the
+  versions, the changes since the last deploy and the staging run. Then
+  *Review deployments* → `production` → *Approve and deploy*. Approve only
+  what you have looked at: a pull request can be merged without a review.
+- **What is accepted:** a commit of `main`, with the commit of the
+  municipality lists it passed in staging with. The Staging workflow records
+  that as the commit status `staging/verified`.
+- **A newer commit** that passed in staging cancels the runs that still
+  wait. After 30 days without approval a run fails.
+- **While a pull request holds staging**, `main` is not deployed there, so
+  nothing new is offered for production.
+- **Stopped on protected resources:** nothing of that stage was applied.
+  The log names the resources. If it is intended, run the workflow by hand
+  with the same two commits and `allow_replace`, and have it approved.
+- **Going back:** revert the change on `main`. When that takes too long, run
+  the workflow by hand with an earlier commit that passed in staging, and the
+  commit of the lists from the description of its `staging/verified` status.
+  Mind the migrations
+  ([upgrade runbook](../docs/runbooks/upgrade-apps.md#rolling-back)).
+
+The secrets are in the GitHub environment `production`, which gives them
+only to approved jobs of `main`: the same five as for staging.
+
+**Reviewers** are set in the repository settings: Environments →
+`production` → Required reviewers (at most six people or teams; one approval
+is enough). With a second reviewer, also turn on *Prevent self-review*. Keep
+the deployment branch `main`, and *Allow administrators to bypass* off.
+
+### Stored plans
+
+Every plan that is applied is kept, without an end date, in the environment's
+private state bucket:
+
+```text
+potj-<env>-tfstate/plans/<UTC time>-<run>-<attempt>-<commit>/
+  <stage>.tfplan   the plan, encrypted with the state passphrase
+  <stage>.json     commits, workflow run, OpenTofu version, SHA-256, result
+```
+
+The result is `planned` (stored, not applied), `applying` (still running, or
+interrupted), `applied` or `failed`. A stage without changes stores nothing.
+The plans hold secrets and the municipality list: don't publish them.
+
+To read one, with the environment's credentials (setup step 8):
+
+```sh
+export AWS_REGION=nl-ams AWS_ENDPOINT_URL=https://s3.nl-ams.scw.cloud
+aws s3 ls s3://potj-$env-tfstate/plans/
+aws s3 cp --recursive s3://potj-$env-tfstate/plans/<deploy>/ plan/
+git switch --detach <commit>        # the code the plan was made with
+tofu -chdir=infra/envs/$env/apps init
+tofu -chdir=infra/envs/$env/apps show "$PWD/plan/apps.tfplan"
+```
+
+Delete `plan/` afterwards.
 
 ### Staging
 
@@ -99,22 +184,13 @@ deploys to it:
   touches none of these can't deploy or take staging over. A manual run
   always deploys `main`.
 
-Each deploy applies `platform`, `addons` and `apps`
-(`scripts/staging-apply.sh`), with the list on `main` of the private
-repository. A change to the list doesn't start a deploy: run the workflow by
-hand. The deploy logs are public, like the repository: they show which
-resources change but not the planned values (`scripts/apply-output.sh`), and
-the values of the list are masked. Secrets come from the GitHub
-environment `staging`: `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
-`STATE_PASSPHRASE`, `LLM_API_KEY` and `MUNICIPALITIES_DEPLOY_KEY`.
-
-From a workstation, with the credentials of
-[setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment):
-
-```sh
-for stage in platform addons apps; do scripts/staging-apply.sh $stage; done
-scripts/e2e.sh   # against promptsonthejob.dev
-```
+Each deploy uses the list on `main` of the private repository. A change to
+the lists there starts this workflow. The deploy logs are public, like the
+repository: they show which resources change but not the planned values
+(`scripts/apply-output.sh`), and the values of the list are masked. Secrets
+come from the GitHub environment `staging`: `SCW_ACCESS_KEY`,
+`SCW_SECRET_KEY`, `STATE_PASSPHRASE`, `LLM_API_KEY` and
+`MUNICIPALITIES_DEPLOY_KEY`.
 
 A full rebuild is rarely needed. To tear it down, destroy the stages in
 reverse order, with two extra steps:

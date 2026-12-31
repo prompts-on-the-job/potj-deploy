@@ -202,23 +202,41 @@ Create two environments in the repository settings, `production` and
 | `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | The environment's CI key from step 5 |
 | `STATE_PASSPHRASE` | The environment's passphrase from step 2 |
 | `LLM_API_KEY` | The language model key |
-| `MUNICIPALITIES_DEPLOY_KEY` (`staging` only) | The private half of a read-only deploy key of the private repository `prompts-on-the-job/municipalities` |
+| `MUNICIPALITIES_DEPLOY_KEY` | The private half of a read-only deploy key of the private repository `prompts-on-the-job/municipalities` |
 
-Make the deploy key on a workstation, and delete the files afterwards:
+Make a deploy key for each environment on a workstation, and delete the
+files afterwards:
 
 ```sh
-ssh-keygen -t ed25519 -N '' -C potj-deploy-staging -f municipalities-key
-gh repo deploy-key add municipalities-key.pub -R prompts-on-the-job/municipalities --title potj-deploy-staging
-gh secret set MUNICIPALITIES_DEPLOY_KEY -R prompts-on-the-job/potj-deploy --env staging < municipalities-key
+env=production   # and again with env=staging
+ssh-keygen -t ed25519 -N '' -C potj-deploy-$env -f municipalities-key
+gh repo deploy-key add municipalities-key.pub -R prompts-on-the-job/municipalities --title potj-deploy-$env
+gh secret set MUNICIPALITIES_DEPLOY_KEY -R prompts-on-the-job/potj-deploy --env $env < municipalities-key
 rm municipalities-key municipalities-key.pub
 ```
 
-Give `production` required reviewers. The staging workflow
-(`.github/workflows/staging.yaml`, infra/README.md "Staging") uses the
-`staging` secrets; production is applied from a workstation as below, with
-the same values.
+Protect `production` (Settings → Environments → `production`):
 
-**Check**: `production` lists four secrets, `staging` five.
+- **Required reviewers**: the people who may approve a deploy;
+- **Allow administrators to bypass configured protection rules**: off;
+- **Deployment branches and tags**: *Selected branches*, with only `main`.
+  Without this a workflow on any branch could ask for the secrets.
+
+A merge in `municipalities` starts the Staging workflow here. For that, make
+a [fine-grained token](https://github.com/settings/personal-access-tokens/new)
+with resource owner `prompts-on-the-job`, only the repository `potj-deploy`
+and only the permission *Actions: read and write*, and store it there:
+
+```sh
+gh secret set POTJ_DEPLOY_TOKEN -R prompts-on-the-job/municipalities
+```
+
+It expires: put the date in the team's calendar. When it has expired, the
+`Deploy` job in `municipalities` fails.
+
+**Check**: both environments list five secrets, and
+`gh api repos/prompts-on-the-job/potj-deploy/environments/production` shows
+the reviewers, `"can_admins_bypass": false` and a deployment branch policy.
 
 ## 8. Credentials for the environment
 
@@ -251,6 +269,36 @@ scw secret secret list region=nl-ams project-id=$project_id -o json | jq -r '.[]
 ```
 
 lists `eso-credentials` and `smtp-credentials`.
+
+## Deploy from GitHub (instead of steps 9–14)
+
+From here on GitHub Actions does the work. It does steps 9–11 and 14 below
+in one go; do those by hand only when an environment can't be deployed from
+GitHub.
+
+1. Pick the versions (step 12) and the settings (step 13), and merge them.
+2. The Staging workflow deploys `main` to staging. When it passes, the run
+   [Production](https://github.com/prompts-on-the-job/potj-deploy/actions/workflows/production.yaml)
+   waits for approval. **Approving the first run creates production, and its
+   costs** (docs/scaleway.md §13.1).
+
+Expect 45–60 minutes for a new environment: the cluster, node pools and
+database take 15–25 of them, Keycloak and the migrations 10–20. If a run
+fails halfway, fix the cause and use *Re-run failed jobs*: stages that are
+done change nothing. A first install of a release that failed is replaced,
+which the deploy refuses: run the workflow by hand with `allow_replace`.
+
+**Check**: the run is green, its smoke test included. Then get a kubeconfig
+for yourself, with the credentials of step 8:
+
+```sh
+tofu -chdir=infra/envs/$env/platform init
+tofu -chdir=infra/envs/$env/platform output -raw kubeconfig_file > ~/.kube/potj-$env
+chmod 600 ~/.kube/potj-$env
+export KUBECONFIG=~/.kube/potj-$env
+```
+
+Go on with step 15.
 
 ## 9. Platform
 
@@ -342,8 +390,7 @@ Pick the first release: follow steps 2–3 of the
 [application upgrade runbook](upgrade-apps.md#2-pick-the-versions)
 (there is no current version to compare with yet). Then set
 `kikos_image_tag` and `mcp_image_tag` in
-`infra/envs/$env/apps/terraform.tfvars` to `$kikos_image_tag` and `$mcp_image_tag`,
-and commit.
+`infra/versions.yaml` to `$kikos_image_tag` and `$mcp_image_tag`, and commit.
 
 **Check**: `docker manifest inspect` finds all the images on ghcr.io
 (upgrade runbook, step 3).

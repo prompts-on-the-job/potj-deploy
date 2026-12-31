@@ -1,0 +1,15 @@
+{
+  "resource_changes": [
+    {"address": "module.platform.module.postgres.scaleway_rdb_instance.this", "type": "scaleway_rdb_instance", "change": {"actions": ["delete", "create"]}},
+    {"address": "module.platform.module.kapsule.scaleway_k8s_cluster.this", "type": "scaleway_k8s_cluster", "change": {"actions": ["update"]}},
+    {"address": "module.platform.random_password.generated[\"valkey\"]", "type": "random_password", "index": "valkey", "change": {"actions": ["create", "delete"]}},
+    {"address": "module.platform.scaleway_secret_version.this[\"potj-web\"]", "type": "scaleway_secret_version", "change": {"actions": ["delete", "create"]}},
+    {"address": "module.addons.kustomization_resource.keycloak_operator_crds[\"apiextensions.k8s.io/CustomResourceDefinition/_/keycloaks.k8s.keycloak.org\"]", "type": "kustomization_resource", "index": "apiextensions.k8s.io/CustomResourceDefinition/_/keycloaks.k8s.keycloak.org", "change": {"actions": ["delete"]}},
+    {"address": "module.addons.kustomization_resource.keycloak_operator[\"apps/Deployment/keycloak-operator/keycloak-operator\"]", "type": "kustomization_resource", "index": "apps/Deployment/keycloak-operator/keycloak-operator", "change": {"actions": ["update"]}},
+    {"address": "module.apps.kubectl_manifest.media", "type": "kubectl_manifest", "change": {"actions": ["delete"]}},
+    {"address": "module.apps.kubectl_manifest.external_secret[\"idp-x\"]", "type": "kubectl_manifest", "index": "idp-x", "change": {"actions": ["delete"]}},
+    {"address": "module.apps.helm_release.app", "type": "helm_release", "change": {"actions": ["update"]}},
+    {"address": "module.apps.helm_release.idm", "type": "helm_release", "change": {"actions": ["create"]}},
+    {"address": "module.apps.terraform_data.verify", "type": "terraform_data", "change": {"actions": ["delete", "create"]}}
+  ]
+}

@@ -6,14 +6,6 @@ terraform {
   }
 }
 
-variable "kikos_image_tag" {
-  type = string
-}
-
-variable "mcp_image_tag" {
-  type = string
-}
-
 data "terraform_remote_state" "platform" {
   backend = "s3"
   config = {
@@ -32,6 +24,8 @@ data "terraform_remote_state" "platform" {
 locals {
   platform = data.terraform_remote_state.platform.outputs
   kube     = local.platform.kubeconfig
+  # The same file for staging and production.
+  versions = yamldecode(file("${path.module}/../../../versions.yaml"))
 }
 
 provider "helm" {
@@ -54,8 +48,8 @@ module "apps" {
   env                  = "production"
   project_id           = local.platform.project_id
   domain               = local.platform.domain
-  kikos_image_tag      = var.kikos_image_tag
-  mcp_image_tag        = var.mcp_image_tag
+  kikos_image_tag      = local.versions.kikos_image_tag
+  mcp_image_tag        = local.versions.mcp_image_tag
   postgres             = local.platform.postgres
   private_network_cidr = local.platform.private_network_cidr
   smtp_host            = local.platform.smtp_host
