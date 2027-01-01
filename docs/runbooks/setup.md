@@ -121,7 +121,8 @@ tofu -chdir=infra/bootstrap output -json ci_credentials | jq .
 3. Subscribe each project to Transactional Email's free `essential`
    offer (300 e-mails a month included). The provider has no resource for
    this, and without it creating the TEM domain fails with "No active
-   offer subscription for the project":
+   offer subscription for the project". Don't add the domain itself in the
+   console: OpenTofu creates it, and would fail on one that exists:
 
    ```sh
    for id in $(tofu -chdir=infra/bootstrap output -json project_ids | jq -r '.[]'); do
