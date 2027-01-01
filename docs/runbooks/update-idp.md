@@ -175,35 +175,8 @@ a sign-in no longer corrects it. Run this once after that upgrade, and after
 removing a domain from an entry. It only reads: PostgreSQL refuses writes in
 the session.
 
-In the shell of `potj exec --env production`:
-
 ```sh
-secret() { scw secret version access-by-path secret-name="$1" secret-path=/potj revision=latest_enabled region=nl-ams project-id="$project_id" -o json | jq -r .data | base64 -d; }
-db=$(secret potj-keycloak-db)
-host=$(tofu -chdir=infra/envs/$env/platform output -json postgres | jq -r .host)
-
-kubectl run psql-check --rm -it --restart=Never --image=docker.io/library/postgres:17 \
-  --env=PGHOST="$host" --env=PGDATABASE=keycloak --env=PGSSLMODE=require \
-  --env=PGOPTIONS='-c default_transaction_read_only=on' \
-  --env=PGUSER="$(jq -r .username <<<"$db")" \
-  --env=PGPASSWORD="$(jq -r .password <<<"$db")" \
-  -- psql -P pager=off -c "
-    SELECT o.alias AS municipality, u.email, u.id AS account,
-           m.user_id IS NOT NULL AS member
-    FROM realm r
-    JOIN org o ON o.realm_id = r.id
-    JOIN user_entity u ON u.realm_id = r.id
-    LEFT JOIN user_group_membership m
-      ON m.user_id = u.id AND m.group_id = o.group_id
-    WHERE r.name = 'potj'
-      AND (m.user_id IS NOT NULL OR EXISTS (
-        SELECT FROM federated_identity f
-        WHERE f.user_id = u.id AND f.identity_provider = o.alias))
-      AND NOT EXISTS (
-        SELECT FROM org_domain d
-        WHERE d.org_id = o.id
-          AND lower(d.name) = lower(split_part(u.email, '@', 2)))
-    ORDER BY 1, 2;"
+potj municipality stray-accounts --env production
 ```
 
 The output has personal data: don't paste it in an issue or pull request.

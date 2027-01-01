@@ -47,7 +47,7 @@ func (a *App) idp() *cli.Command {
 						ArgsUsage: "SLUG",
 						Flags:     []cli.Flag{environmentFlag(), yesFlag()},
 						Action: a.withSecret(func(ctx context.Context, cmd *cli.Command, s *idpSecret) error {
-							if err := a.confirm(cmd, s.env, "a new client secret for "+s.slug); err != nil {
+							if err := a.confirm(ctx, cmd, s.env, "a new client secret for "+s.slug); err != nil {
 								return err
 							}
 							return a.setSecret(ctx, s)
@@ -77,7 +77,7 @@ func (a *App) idp() *cli.Command {
 				ArgsUsage: "SLUG",
 				Flags:     []cli.Flag{environmentFlag(), yesFlag()},
 				Action: a.withSecret(func(ctx context.Context, cmd *cli.Command, s *idpSecret) error {
-					if err := a.confirm(cmd, s.env, "the client secret of "+s.slug+" in the cluster"); err != nil {
+					if err := a.confirm(ctx, cmd, s.env, "the client secret of "+s.slug+" in the cluster"); err != nil {
 						return err
 					}
 					return a.syncSecret(ctx, s)
@@ -97,7 +97,7 @@ func (a *App) idp() *cli.Command {
 					if err != nil {
 						return err
 					}
-					if err := a.confirm(cmd, env, "the realm in Keycloak"); err != nil {
+					if err := a.confirm(ctx, cmd, env, "the realm in Keycloak"); err != nil {
 						return err
 					}
 					return a.applyRealm(ctx, env)
@@ -192,7 +192,7 @@ func findEntry(env *environment.Environment, slug string) (*municipality.Entry, 
 }
 
 func (a *App) setSecret(ctx context.Context, s *idpSecret) error {
-	value, err := a.readSecret("New client secret of " + s.slug)
+	value, err := a.readSecret(ctx, "New client secret of "+s.slug)
 	if err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func (a *App) disableVersion(ctx context.Context, cmd *cli.Command) error {
 	if back {
 		what += fmt.Sprintf(", which is in use, and go back to revision %d", enabled[1])
 	}
-	if err := a.confirm(cmd, s.env, what); err != nil {
+	if err := a.confirm(ctx, cmd, s.env, what); err != nil {
 		return err
 	}
 	if err := s.client.Disable(ctx, s.secret, revision); err != nil {
@@ -322,7 +322,7 @@ func (a *App) rotate(ctx context.Context, cmd *cli.Command, s *idpSecret) error 
 	if err != nil {
 		return err
 	}
-	if err := a.confirm(cmd, s.env, "the client secret of "+s.slug); err != nil {
+	if err := a.confirm(ctx, cmd, s.env, "the client secret of "+s.slug); err != nil {
 		return err
 	}
 	if err := a.setSecret(ctx, s); err != nil {

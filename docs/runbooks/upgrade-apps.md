@@ -147,21 +147,23 @@ first (`pre-deploy-<deploy>`, kept 30 days); Scaleway's daily backups alone
 would give a 24-hour RPO.
 
 It takes 5–15 minutes, depending on the migrations, and ends with the rollout
-check, `helm test` and the smoke test. To watch it in the cluster:
+check, `helm test` and the smoke test. To watch it in the cluster, and to
+follow the migrations and the hub sync:
 
 ```sh
 kubectl --context admin@potj-production -n potj get jobs,pods -w
-potj logs setup --follow --env production     # migrations and the hub sync
+potj logs setup --follow --env production
 ```
 
 **Check**: the run is green.
 
 ## 8. Verify
 
-With `main` checked out, at the commit you deployed:
+With `main` checked out, at the commit you deployed (for staging, use
+`--env staging`):
 
 ```sh
-potj verify --env production     # or staging
+potj verify --env production
 ```
 
 It compares the versions that run with `infra/versions.yaml`, and checks the

@@ -151,7 +151,7 @@ diff <(printf 'keycloak\npotj\n') \
   <(jq -r -f scripts/backup-databases.jq scripts/testdata/changes.json)
 
 step "shellcheck"
-shellcheck scripts/*.sh scripts/access-sql platform/*/install.sh
+shellcheck scripts/*.sh platform/*/install.sh
 
 if [ -z "${SKIP_MARKDOWN:-}" ]; then
   step "markdownlint"

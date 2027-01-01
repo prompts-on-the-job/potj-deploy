@@ -247,8 +247,10 @@ Install the command line tool of this repository. It needs Go, and does the
 day-to-day tasks of these runbooks:
 
 ```sh
-go install ./cmd/potj     # into $(go env GOPATH)/bin; again after a git pull
+go install ./cmd/potj
 ```
+
+This puts it in `$(go env GOPATH)/bin`. Do it again after a `git pull`.
 
 Run it from this checkout. It takes the credentials from 1Password, with the
 [1Password CLI](https://developer.1password.com/docs/cli/) `op`. Once per
@@ -269,14 +271,15 @@ the vault. Without 1Password, set `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
 variables.
 
 For commands of other programs, such as `tofu` and `scw`, start a shell that
-has the credentials:
+has the credentials, and leave it with `exit`:
 
 ```sh
-potj exec --env production     # or staging; leave it with exit
+potj exec --env production
 ```
 
-In that shell `$env` and `$project_id` are set, and `kubectl` and `helm` use
-the cluster of that environment, whatever your current context is.
+Use `staging` for that environment, here and below. In that shell `$env` and
+`$project_id` are set, and `kubectl` and `helm` use the cluster of that
+environment, whatever your current context is.
 
 **Check**: `potj doctor --env production` shows no `FAIL`. Before step 9 or
 the first deploy there is no cluster yet, so only that check may fail.
@@ -303,7 +306,7 @@ which the deploy refuses: run the workflow by hand with `allow_replace`.
 your `~/.kube/config`, as the context `admin@potj-<env>`:
 
 ```sh
-potj kubeconfig --env production     # or staging
+potj kubeconfig --env production
 ```
 
 Go on with step 15.
@@ -325,7 +328,7 @@ your `~/.kube/config`, and start the shell again so that it knows the cluster:
 ```sh
 potj kubeconfig --env $env
 exit
-potj exec --env production     # or staging
+potj exec --env production
 ```
 
 **Check**:

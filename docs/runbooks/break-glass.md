@@ -31,43 +31,39 @@ the cluster itself made by hand is undone by the next `tofu apply`.
 
 2. For production, get a second person's agreement and note their name.
 
-3. Select the environment:
+3. Check that `potj` reaches the environment: `production` here and below, or
+   `staging`. It needs only the kubectl
+   context `admin@potj-<env>`, and no other credentials until you make a
+   backup:
 
    ```sh
-   env=staging    # or production
-   context=admin@potj-$env
+   potj status --env production
    ```
 
-   Without that context (`kubectl config get-contexts`), get a kubeconfig
-   from the platform state, with the credentials of
-   [setup step 8](setup.md#8-credentials-for-the-environment):
+   Without that context, run `potj kubeconfig --env production`, with the
+   credentials of [setup step 8](setup.md#8-credentials-for-the-environment).
 
-   ```sh
-   export KUBECONFIG=~/.kube/potj-$env
-   (umask 077; tofu -chdir=infra/envs/$env/platform output -raw kubeconfig_file > "$KUBECONFIG")
-   ```
-
-**Check**: `kubectl --context "$context" -n potj get deploy` lists
-`potj-web`.
-**Stop** if the context is not the environment you mean.
+**Check**: it lists `potj-web`.
+**Stop** if that is not the environment you mean. Every command below names its
+environment too.
 
 ## 2. Open a database session
 
 PostgreSQL is a Scaleway managed database with a private address only, so
-there is no database pod to `exec` into. `scripts/access-sql` starts a
-temporary pod with `psql` in the cluster, connects you to it, and deletes
-it when you leave:
+there is no database pod to `exec` into. `potj sql` starts a temporary pod
+with `psql` in the cluster, connects you to it, and deletes it when you
+leave:
 
 ```sh
-scripts/access-sql --context "$context"
+potj sql --env production
 ```
 
 This session can only read: it uses the role `potj_mcp`, which has no
-other rights. For another role, still read-only:
+other rights. For another role, still read-only, `--role keycloak` opens
+Keycloak's database and `--role admin` the application data as its owner:
 
 ```sh
-scripts/access-sql --context "$context" --role keycloak   # Keycloak's database
-scripts/access-sql --context "$context" --role admin      # owner of the application data
+potj sql --env production --role keycloak
 ```
 
 These two roles could write, and only a session setting stops them: don't
@@ -77,7 +73,7 @@ The pod reads the password from the Kubernetes Secret, so it never reaches
 your terminal or shell history. Kubernetes stops the pod after an hour,
 also when your connection is lost.
 
-**Check**: the script names the context, database and role you chose, and
+**Check**: `potj` names the context, database and role you chose, and
 `SHOW transaction_read_only;` says `on`.
 
 Each municipality's hub has a schema of its own, named `org_…`; shared
@@ -94,7 +90,7 @@ To save a query result, pass arguments to `psql` after `--`. Treat the file
 as personal data and delete it after the incident:
 
 ```sh
-scripts/access-sql --context "$context" -- --csv -c 'SELECT …' > result.csv
+potj sql --env production -- --csv -c 'SELECT …' > result.csv
 ```
 
 ## 3. Change data
@@ -103,15 +99,16 @@ Only when the application or a migration can't make the change.
 
 1. Make a backup. Restoring one loses everything written since, so it is a
    last resort, not an undo. This needs the credentials of
-   [setup step 8](setup.md#8-credentials-for-the-environment):
+   [setup step 8](setup.md#8-credentials-for-the-environment), and is kept 30
+   days (staging: 7):
 
    ```sh
-   instance=$(scw rdb instance list name=potj-$env region=nl-ams -o json | jq -r '.[0].id')
-   scw rdb backup create region=nl-ams instance-id="$instance" database-name=potj \
-     name="break-glass-$(date -u +%Y%m%dT%H%M%SZ)" \
-     expires-at="$(date -u -v+30d +%Y-%m-%dT%H:%M:%SZ)" --wait
-     # GNU date: date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ
+   potj backup --env production
    ```
+
+   This is the application data; for Keycloak's, add `--database keycloak`.
+
+   **Check**: it says that the backup is ready.
 
 2. In a read-only session, run the `WHERE` clause in a `SELECT`, and save
    the rows you are about to change in the incident record's private
@@ -121,10 +118,12 @@ Only when the application or a migration can't make the change.
    change rows; add `--role admin` only for schema changes:
 
    ```sh
-   scripts/access-sql --context "$context" --write
+   potj sql --env production --write
    ```
 
-   **Check**: the script says `READ-WRITE` and names the right context.
+   For production it asks you to confirm.
+
+   **Check**: it says `READ-WRITE` and names the right context.
 
 4. Make the change in one transaction:
 
@@ -145,23 +144,23 @@ admin console with the break-glass account.
 
 ## 4. If it fails
 
-**`can't read Job potj/potj-db-init`**: the script takes the database's
-address from that Job. Check the context and your access to the cluster.
+**`can't read the address of the database from the Job potj-db-init`**: check
+the context and your access to the cluster.
 If the Job itself is gone, the next apply of `apps` that upgrades the
 `potj` release makes it again.
 
-**`the pod did not start`**: the script shows the pod's events. No room on
+**`the pod did not start`**: `potj` shows the pod's events. No room on
 the nodes or an image that can't be pulled are the likely causes.
 
 **`psql` times out**: check that the database is up
-(`scw rdb instance list region=nl-ams`).
+(`potj exec --env production -- scw rdb instance list region=nl-ams`).
 
 **`password authentication failed`**: the Kubernetes Secret is behind
 Secret Manager. Refresh it and try again (`potj-db-mcp`, `potj-db-app`,
 `potj-db-admin` or `potj-keycloak-db`):
 
 ```sh
-kubectl --context "$context" -n potj annotate externalsecret potj-db-mcp force-sync=$(date +%s) --overwrite
+kubectl --context admin@potj-production -n potj annotate externalsecret potj-db-mcp force-sync=$(date +%s) --overwrite
 ```
 
 **`cannot execute … in a read-only transaction`** or **`permission
@@ -172,16 +171,23 @@ you still need it.
 
 ## 5. Close the access
 
-1. Leave `psql` with `\q`; the script deletes the pod.
+1. Leave `psql` with `\q`; `potj` deletes the pod.
 
    **Check**: no pod of yours is left. Delete one that is (after a lost
    connection, for example) with `kubectl delete pod`:
 
    ```sh
-   kubectl --context "$context" -n potj get pods -l app.kubernetes.io/name=break-glass
+   kubectl --context admin@potj-production -n potj get pods -l app.kubernetes.io/name=break-glass
    ```
 
-2. Delete result files, and a kubeconfig you made only for this.
+2. Delete result files. If you added the cluster to `~/.kube/config` only for
+   this, take it out again:
+
+   ```sh
+   kubectl config delete-context admin@potj-production
+   kubectl config delete-cluster potj-production
+   kubectl config delete-user potj-production-admin
+   ```
 
 3. If you used Keycloak's break-glass account, sign out, change its
    password and store the new one in the password manager.

@@ -64,6 +64,13 @@ func (a *App) municipality() *cli.Command {
 				Flags:     []cli.Flag{environmentFlag()},
 				Action:    a.verifyMunicipality,
 			},
+			{
+				Name:        "stray-accounts",
+				Usage:       "list accounts with an address outside the domains of their municipality",
+				Description: "Only reads. The output has personal data.",
+				Flags:       []cli.Flag{environmentFlag()},
+				Action:      a.listStrayAccounts,
+			},
 		},
 	}
 }

@@ -98,6 +98,8 @@ func (a *App) Command() *cli.Command {
 			a.idp(),
 			a.versions(),
 			a.embeddings(),
+			a.sql(),
+			a.backup(),
 		},
 	}
 }
