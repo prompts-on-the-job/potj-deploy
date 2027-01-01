@@ -39,6 +39,7 @@ type App struct {
 	Dir      string // the working directory
 	Home     string
 	HTTP     *http.Client       // for identity providers and registries
+	Registry string             // where the images are
 	Scaleway []scw.ClientOption // for tests
 }
 
@@ -63,6 +64,7 @@ func New() (*App, error) {
 		Dir:      dir,
 		Home:     home,
 		HTTP:     &http.Client{Timeout: 20 * time.Second},
+		Registry: "https://ghcr.io",
 	}, nil
 }
 
@@ -94,6 +96,8 @@ func (a *App) Command() *cli.Command {
 			a.logs(),
 			a.municipality(),
 			a.idp(),
+			a.versions(),
+			a.embeddings(),
 		},
 	}
 }

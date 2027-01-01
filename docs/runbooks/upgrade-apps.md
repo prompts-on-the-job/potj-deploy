@@ -83,47 +83,31 @@ current version, and look for new environment variables (they go into the
 chart's `mcp` section) and for changes to the queries against the Django
 tables.
 
-```sh
-kikos_image_tag=0.4.0   # prompts-on-the-job, no "v"
-mcp_image_tag=0.1.0     # potj-mcp, no "v"
-```
-
 **Check**: you can say for this upgrade whether it has migrations, new
 settings and gomcp changes.
 
-## 3. Check the images
+## 3. Change the tags
 
-**Check**: all of them are published on ghcr.io:
+On a branch, set the new versions (one of them, or both):
 
 ```sh
-for i in prompts-on-the-job/{server,assets,embeddings}:$kikos_image_tag potj-mcp:$mcp_image_tag; do
-  docker manifest inspect "ghcr.io/prompts-on-the-job/$i" >/dev/null && echo "ok      $i" || echo "MISSING $i"
-done
+git switch -c upgrade-<version>
+potj versions set --kikos 0.20.0 --mcp 1.9.0
 ```
+
+It checks that all images are published on ghcr.io and then changes
+`infra/versions.yaml`. When one is missing, it changes nothing.
 
 Release 0.2.2 and older have no embeddings image. With the
 first release that has one, also set `embeddings.enabled: true` in
 `environments/<env>/app.yaml`. An hourly CronJob then makes the embeddings of
 the existing prompts; until it has run, a search finds those by their words
 only. Set it back to `false` when rolling back to 0.2.2 or older. To run the
-CronJob at once:
+CronJob at once: `potj embeddings run --env <env>`.
 
-```sh
-kubectl --context admin@potj-<env> -n potj create job \
-  --from=cronjob/potj-update-embeddings embeddings-now
-```
+## 4. Open a pull request
 
-## 4. Change the tags
-
-On a branch, set the new values in `infra/versions.yaml` (and any settings
-from step 2):
-
-```sh
-git switch -c upgrade-$kikos_image_tag
-sed -i '' -e "s/^kikos_image_tag: \"[^\"]*\"/kikos_image_tag: \"$kikos_image_tag\"/" \
-          -e "s/^mcp_image_tag: \"[^\"]*\"/mcp_image_tag: \"$mcp_image_tag\"/" \
-  infra/versions.yaml    # GNU sed: -i without ''
-```
+Add any settings from step 2 on the same branch.
 
 Commit, push and open a pull request. Put in its description the versions
 (old → new) and what step 2 found.

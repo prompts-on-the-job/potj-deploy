@@ -397,12 +397,10 @@ the team: the `gateway_api` resources then have to go (plan §4.3).
 
 Pick the first release: follow steps 2–3 of the
 [application upgrade runbook](upgrade-apps.md#2-pick-the-versions)
-(there is no current version to compare with yet). Then set
-`kikos_image_tag` and `mcp_image_tag` in
-`infra/versions.yaml` to `$kikos_image_tag` and `$mcp_image_tag`, and commit.
+(there is no current version to compare with yet), and commit the change to
+`infra/versions.yaml`.
 
-**Check**: `docker manifest inspect` finds all the images on ghcr.io
-(upgrade runbook, step 3).
+**Check**: `potj versions set` said that all images are on ghcr.io.
 
 ## 13. Application settings
 
