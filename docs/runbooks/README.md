@@ -11,6 +11,7 @@ layout in [infra/README.md](../../infra/README.md).
 | [Change the embedding model](change-embedding-model.md) | The prompt search should use another model |
 | [Provision a new municipality](add-municipality.md) | A municipality signs up with its own identity provider |
 | [Update a municipality's identity provider](update-idp.md) | A new client secret, client ID, endpoint or scope for a municipality's IdP, or a user's e-mail address changed |
+| [Break-glass access](break-glass.md) | An incident needs direct access to the database, or to Keycloak when no administrator can sign in |
 
 Every runbook starts with a summary (when, who, duration, impact), gives
 each step a **Check** to pass before going on, says where to **Stop**, and
