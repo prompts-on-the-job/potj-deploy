@@ -155,40 +155,21 @@ Follow the [upgrade runbook](upgrade-apps.md), and try it in staging. Approve
 production outside office hours. During the rollout old and new pods run
 side by side; searches then look at the words only.
 
-**Check**: the new server runs. Do this and step 7
-in the shell of `potj exec --env production`
-([setup step 8](setup.md#8-credentials-for-the-environment)):
-
-```sh
-kubectl -n potj port-forward svc/potj-embeddings 8080:8080 &
-sleep 2
-curl -s localhost:8080/v1/embeddings -H 'Content-Type: application/json' \
-  -d '{"model": "", "input": ["test"]}' | jq .model
-kill %1
-```
+**Check**: `potj embeddings model --env production` shows the new model and the
+right number of dimensions.
 
 ## 7. Make the new embeddings
 
 The hourly CronJob does this by itself. To start at once:
 
 ```sh
-kubectl -n potj create job --from=cronjob/potj-update-embeddings embeddings-switch
-kubectl -n potj logs -f job/embeddings-switch
+potj embeddings run --env production
 ```
 
-It stops after 50 minutes at most. What is left is done by the next hourly
-run, so you don't need to restart it.
+It shows the log, and stops after 50 minutes at most. What is left is done by
+the next hourly run, so you don't need to restart it.
 
-**Check**: a second run has nothing left to do. Its log shows
-`0 prompt(s) updated` for `default` and for every municipality:
-
-```sh
-kubectl -n potj delete job embeddings-switch
-kubectl -n potj create job --from=cronjob/potj-update-embeddings embeddings-switch
-kubectl -n potj wait --for=condition=complete job/embeddings-switch --timeout=50m
-kubectl -n potj logs job/embeddings-switch
-kubectl -n potj delete job embeddings-switch
-```
+**Check**: run it again. It says that nothing is left to do.
 
 Then try a few of the terms from step 4 in the gallery.
 
