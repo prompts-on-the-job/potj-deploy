@@ -25,26 +25,18 @@ side). Ask them to add the new one, change it here, check, and only then
 remove the old one. A new client ID or issuer has no such overlap: agree
 on a moment.
 
-## 0. Credentials
+## 0. Cluster access
 
-Start a shell with the credentials of the environment
-([setup runbook, step 8](setup.md#8-credentials-for-the-environment)), and do
-the rest in it:
-
-```sh
-potj exec --env production     # or staging
-slug=simplon                   # the municipality's slug
-name=idp-$slug                 # its idp.clientSecretRef.name in municipalities.yaml
-```
-
-Work from an up-to-date `main`, the code that is deployed:
+`potj` needs the credentials and the cluster of the environment: see
+[step 8 of the setup runbook](setup.md#8-credentials-for-the-environment). It
+finds the name of the secret in the municipality lists, so get the latest:
 
 ```sh
-git switch main && git pull
+git -C municipalities switch main && git -C municipalities pull
 ```
 
-**Check**: `kubectl -n potj get externalsecret "$name"` shows it
-`Ready`, and `helm -n potj status potj-idm` shows `deployed`.
+**Check**: `potj doctor --env production` (or `staging`) shows no `FAIL`, and
+`potj municipality verify <slug> --env production` no problems.
 
 ## 1. Rotate the client secret
 
@@ -53,60 +45,28 @@ The secret is not in git, so there is no pull request.
 1. Get the new secret from the municipality's IdP administrator through
    the password manager or another encrypted channel.
 
-2. Add it as a new version in Secret Manager, without putting it on the
-   command line or in the shell history:
+2. Replace it. The command asks for the secret, so it does not get on the
+   command line or in the shell history. Paste the bare secret, not JSON:
 
    ```sh
-   id=$(scw secret secret list region=nl-ams project-id=$project_id name=$name -o json | jq -r '.[0].id')
-   f=$(mktemp); read -rs -p 'Client secret: ' s; printf '%s' "$s" > "$f"; unset s; echo
-   scw secret version create "$id" data=@"$f" region=nl-ams >/dev/null; rm -f "$f"
+   potj idp rotate <slug> --env production
    ```
 
-   The value is the bare secret, not JSON. External Secrets reads the
-   latest enabled version.
+   This adds a version to the secret in Secret Manager, copies it into the
+   cluster (External Secrets would otherwise do that within the hour), and
+   runs the `potj-idm-config` Job of the last deploy again, which writes it
+   into the realm. It changes nothing when a deploy is busy. If it stops
+   halfway, it says how to go on.
 
-   **Check**: the new revision is listed as `enabled`:
+   **Check**: the last lines say how to test the sign-in and how to disable
+   the old version.
 
-   ```sh
-   scw secret version list "$id" region=nl-ams -o json | jq -r '.[] | "\(.revision) \(.status)"'
-   ```
-
-3. Copy it into the cluster now. The ExternalSecret otherwise picks it up
-   only at its next hourly refresh:
-
-   ```sh
-   kubectl -n potj annotate externalsecret "$name" force-sync=$(date +%s) --overwrite
-   kubectl -n potj get externalsecret "$name" -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[0].reason}{"\n"}'
-   ```
-
-   **Check**: the refresh time is a few seconds ago and the reason is
-   `SecretSynced`.
-
-4. Write it into the realm. Neither the chart nor its values changed, so
-   an `apps` apply does nothing; upgrade the release with the values it
-   already has, which runs the `potj-idm-config` Job again:
-
-   ```sh
-   helm upgrade potj-idm charts/potj-idm -n potj --reuse-values --wait --timeout 10m
-   kubectl -n potj logs job/potj-idm-config
-   ```
-
-   **Stop** if `helm upgrade` would change anything besides re-running
-   the Job, that is, if your checkout is not the deployed code. With the
-   helm-diff plugin, `helm diff upgrade potj-idm charts/potj-idm -n potj
-   --reuse-values` should show no change.
-
-   **Check**: the Job succeeded
-   (`kubectl -n potj get job potj-idm-config`: `1/1`). `IMPORT_CACHE_ENABLED`
-   is off in the chart, so the Job always imports the realm. A run
-   that takes only one or two seconds and changes nothing means an older
-   chart; see [If it fails](#if-it-fails).
-
-5. Go on with [3. Verify](#3-verify). After that, the municipality removes
+3. Go on with [3. Verify](#3-verify). After that, the municipality removes
    the old secret in its IdP. Disable the old version in Secret Manager:
 
    ```sh
-   scw secret version disable "$id" revision=<old revision> region=nl-ams
+   potj idp secret list <slug> --env production
+   potj idp secret disable <slug> <old revision> --env production
    ```
 
 ## 2. Change settings in git
@@ -115,17 +75,17 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
 
 1. On a branch of the private repository, checked out in `municipalities/`
    ([infra/README.md](../../infra/README.md#municipality-lists)), change the
-   entry in `municipalities/$env/municipalities.yaml`:
+   entry in `municipalities/<env>/municipalities.yaml`:
 
    ```sh
    git -C municipalities switch main && git -C municipalities pull
-   git -C municipalities switch -c idp-$slug
+   git -C municipalities switch -c idp-<slug>
    ```
 
    The rules of [Provision a new municipality, step 4](add-municipality.md#4-change-the-configuration)
-   apply: take the issuer and endpoints from the IdP's discovery
-   document, quote `clientId`, keep `userInfoUrl`. For a scope the IdP
-   needs on top of `openid email profile`, add it to `extraScopes`.
+   apply: take the issuer and endpoints from `potj idp discover <issuer>`,
+   quote `clientId`, keep `userInfoUrl`. For a scope the IdP needs on top of
+   `openid email profile`, add it to `extraScopes`.
 
    Do not change the `slug`: it is the organization alias, the broker
    redirect URI and the schema name. A municipality that moves to another
@@ -135,8 +95,15 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
    their address and their membership. See
    [Change a user's e-mail address](#change-a-users-e-mail-address).
 
-2. If the IdP gives a new client secret too, write it now, as in section
-   1, steps 1 to 3: the deploy below reads the Kubernetes Secret.
+   Check the lists with `potj municipality check`.
+
+2. If the IdP gives a new client secret too, write it now: the deploy below
+   reads the Kubernetes Secret.
+
+   ```sh
+   potj idp secret set <slug> --env production
+   potj idp sync <slug> --env production
+   ```
 
 3. Commit, push and open a pull request there. Say in the description what
    changes on the municipality's side and when.
@@ -150,7 +117,7 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
    Its upgrade runs the `potj-idm-config` Job.
 
    **Check**: the run is green, and
-   `potj logs idm-config --env $env` shows no error.
+   `potj logs idm-config --env production` shows no error.
 
 ## 3. Verify
 
@@ -208,6 +175,8 @@ a sign-in no longer corrects it. Run this once after that upgrade, and after
 removing a domain from an entry. It only reads: PostgreSQL refuses writes in
 the session.
 
+In the shell of `potj exec --env production`:
+
 ```sh
 secret() { scw secret version access-by-path secret-name="$1" secret-path=/potj revision=latest_enabled region=nl-ams project-id="$project_id" -o json | jq -r .data | base64 -d; }
 db=$(secret potj-keycloak-db)
@@ -259,30 +228,29 @@ For each account, ask the municipality what the address should be:
 `potj-idm` log): Keycloak still sends the old secret, or the new one is
 wrong.
 
-- `kubectl -n potj get externalsecret "$name"`: if the refresh time is
-  before your new version, force it again (section 1, step 3).
-- Run section 1, step 4 again.
-- If it still fails, compare the secret's first characters with the
-  administrator, without sending it:
+- Bring the cluster and the realm up to date again:
 
   ```sh
-  kubectl -n potj get secret "$name" -o jsonpath='{.data.clientSecret}' \
-    | base64 -d | cut -c1-4; echo
+  potj idp sync <slug> --env production
+  potj idp apply --env production
   ```
 
-**The Job ran but the IdP did not change**: the chart in your checkout
-has the realm import cache on (from before `IMPORT_CACHE_ENABLED=false`).
-keycloak-config-cli then skips the import, because the realm file holds
-`$(env:…)` placeholders and its checksum does not change with the secret.
-Upgrade from a checkout with the fix, or run the Job once with the cache
-off.
+- If it still fails, compare the secret's first characters with the
+  administrator, without sending it. In the shell of
+  `potj exec --env production`:
+
+  ```sh
+  kubectl -n potj get secret idp-<slug> -o jsonpath='{.data.clientSecret}' \
+    | base64 -d | cut -c1-4; echo
+  ```
 
 **The Job fails with a missing Secret**: see
 [Provision a new municipality, If it fails](add-municipality.md#if-it-fails).
 
-**To go back**: in Secret Manager, disable the new version so the
-previous one is the latest enabled, then section 1, steps 3 and 4. For a
-setting, revert the pull request, which deploys again.
+**To go back**: disable the new version with `potj idp secret disable`, so the
+previous one is the latest enabled. Then run `potj idp sync` and
+`potj idp apply` as above. For a setting, revert the pull request, which deploys
+again.
 
 ## Completion checklist
 

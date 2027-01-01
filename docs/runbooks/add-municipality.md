@@ -46,17 +46,15 @@ yet, and the team agrees on it.
 
 ## 2. Exchange details with the municipality
 
-Send the municipality's IdP administrator what to register: a
-confidential web application (in Entra ID: *App registrations → New
-registration*, platform *Web*) with:
+Send the municipality's IdP administrator what to register: a confidential web
+application (in Entra ID: *App registrations → New registration*, platform
+*Web*). This prints the settings, with the redirect URIs for the slug:
 
-| Setting | Value |
-| --- | --- |
-| Redirect URI | `https://auth.promptsonthejob.nl/realms/potj/broker/<slug>/endpoint` |
-| Front-channel logout / post-logout redirect URI | `https://auth.promptsonthejob.nl/realms/potj/broker/<slug>/endpoint/logout_response` |
-| Scopes | `openid email profile` |
-| Claims | `email` in the ID token, with the user's address in the municipality's domain (in Entra ID: optional claim `email`) |
-| Client authentication | Client secret (sent in the request body) |
+```sh
+potj municipality request <slug> --env production
+```
+
+In Entra ID, `email` in the ID token is an optional claim.
 
 Ask back:
 
@@ -75,33 +73,24 @@ Ask back:
   `https://login.microsoftonline.com/<tenant ID>/v2.0`);
 - the **client ID**;
 - the **client secret**, through the password manager or another
-  encrypted channel, never by e-mail or chat;
-- the endpoint URLs. Keycloak does not discover them when it imports the
-  realm, so they go into the entry. They are in the IdP's
-  `<issuer>/.well-known/openid-configuration`:
+  encrypted channel, never by e-mail or chat.
 
-  ```sh
-  issuer=https://login.microsoftonline.com/<tenant ID>/v2.0
-  curl -s "$issuer/.well-known/openid-configuration" \
-    | jq '{authorization_endpoint, token_endpoint, jwks_uri, userinfo_endpoint, end_session_endpoint}'
-  ```
-
-**Check**: you have the domains, administrators, issuer, client ID,
-endpoints and the secret, and the discovery document's `issuer` equals the
-issuer you were given.
-
-## 3. Credentials
-
-Start a shell with the credentials of the environment you change
-([setup runbook, step 8](setup.md#8-credentials-for-the-environment)), and do
-the rest in it:
+The endpoint URLs come from the IdP's discovery document. This shows them, and
+fails when the IdP calls itself something else than the issuer you were given:
 
 ```sh
-potj exec --env production     # or staging
-slug=den-haag                  # from step 1
+potj idp discover https://login.microsoftonline.com/<tenant ID>/v2.0
 ```
 
-**Check**: `kubectl -n potj get deploy` lists `potj-web`.
+**Check**: you have the domains, administrators, issuer, client ID and the
+secret, and `potj idp discover` shows the endpoints.
+
+## 3. Cluster access
+
+`potj` needs the credentials and the cluster of the environment you change:
+see [step 8 of the setup runbook](setup.md#8-credentials-for-the-environment).
+
+**Check**: `potj doctor --env production` (or `staging`) shows no `FAIL`.
 
 ## 4. Change the configuration
 
@@ -111,10 +100,21 @@ there:
 
 ```sh
 git -C municipalities switch main && git -C municipalities pull
-git -C municipalities switch -c municipality-$slug
+git -C municipalities switch -c municipality-<slug>
 ```
 
-1. Add the entry to `municipalities/$env/municipalities.yaml`:
+1. Add the entry. Repeat `--domain` and `--admin` for more than one:
+
+   ```sh
+   potj municipality add den-haag --env production \
+     --name "Gemeente Den Haag" --domain denhaag.nl --admin <address> \
+     --issuer https://login.microsoftonline.com/<tenant ID>/v2.0 \
+     --client-id "<client ID>"
+   ```
+
+   It reads the endpoints from the IdP, adds the entry to
+   `municipalities/<env>/municipalities.yaml`, and checks both lists. The
+   entry looks like this:
 
    ```yaml
    municipalities:
@@ -138,17 +138,17 @@ git -C municipalities switch -c municipality-$slug
            logoutUrl: <end_session_endpoint>
    ```
 
-   Take `issuer` and the endpoints from the IdP's discovery document
-   (step 2), not from documentation: `issuer` must equal the `iss` in the
-   IdP's tokens, and `logoutUrl` is the `end_session_endpoint`, not the
-   token revocation endpoint. Quote `clientId`: some IdPs (Zitadel, for
-   one) use long numeric IDs, which YAML would read as a number and round.
-   The chart refuses an unquoted one. Give `userInfoUrl` too: some IdPs
-   (Zitadel, for one) put e-mail and names only in the userinfo response,
-   and without an e-mail address Keycloak refuses the first sign-in.
-   Keycloak asks the IdP for `openid email profile`. When the IdP
+   When you change it by hand, take `issuer` and the endpoints from
+   `potj idp discover`, not from documentation: `issuer` must equal the
+   `iss` in the IdP's tokens, and `logoutUrl` is the `end_session_endpoint`,
+   not the token revocation endpoint. Quote `clientId`: some IdPs (Zitadel,
+   for one) use long numeric IDs, which YAML would read as a number and
+   round. The chart refuses an unquoted one. Give `userInfoUrl` too: some
+   IdPs (Zitadel, for one) put e-mail and names only in the userinfo
+   response, and without an e-mail address Keycloak refuses the first
+   sign-in. Keycloak asks the IdP for `openid email profile`. When the IdP
    administrator says the application needs another scope (for one that
-   releases groups or roles, say), add it to `extraScopes` with the exact
+   releases groups or roles, say), add it with `--extra-scope` and the exact
    name they give; it is asked for on top of the three, never instead.
 
    `administrators` needs a prompts-on-the-job release newer than 0.12.1
@@ -161,10 +161,11 @@ git -C municipalities switch -c municipality-$slug
    OpenTofu creates the secret named in `clientSecretRef.name`; use
    `idp-<slug>`.
 
-2. Check the list, with Helm and PyYAML installed:
+2. Look at the change, and check the lists again if you edited them:
 
    ```sh
-   municipalities/scripts/check.sh .
+   git -C municipalities diff
+   potj municipality check
    ```
 
 **Check**: it accepts both lists.
@@ -186,23 +187,18 @@ applications. That is expected: a person has to write the value.
 
 **Check**: the run failed at that step, not at an earlier one.
 
-Write the client secret into it, without putting it on the command line
-or in the shell history:
+Write the client secret into it. The command asks for it, so it does not get
+on the command line or in the shell history:
 
 ```sh
-id=$(scw secret secret list region=nl-ams project-id=$project_id name=idp-$slug -o json | jq -r '.[0].id')
-f=$(mktemp); read -rs -p 'Client secret: ' s; printf '%s' "$s" > "$f"; unset s; echo
-scw secret version create "$id" data=@"$f" region=nl-ams >/dev/null; rm -f "$f"
+potj idp secret set <slug> --env production
 ```
 
 (Or in the console: **Secret Manager → `idp-<slug>` → Add version**.)
 The value is the bare secret, not JSON.
 
-**Check**: the secret has one enabled version:
-
-```sh
-scw secret version list "$id" region=nl-ams -o json | jq -r '.[] | "\(.revision) \(.status)"'
-```
+**Check**: `potj idp secret list <slug> --env production` shows one enabled
+version.
 
 ## 6. Finish the deploy
 
@@ -218,12 +214,11 @@ The plan creates the `idp-<slug>` ExternalSecret and updates the
 3. the `potj-setup` Job creates the hub and schema `org_<slug>`, and the
    accounts of its administrators.
 
-Watch it in a second terminal, in the same kind of shell:
+To watch the two Jobs:
 
 ```sh
-kubectl -n potj get externalsecret idp-$slug
-potj logs idm-config --follow --env $env
-potj logs setup --follow --env $env
+potj logs idm-config --follow --env production
+potj logs setup --follow --env production
 ```
 
 **Check**: the run is green.
@@ -233,9 +228,11 @@ potj logs setup --follow --env $env
 In the cluster:
 
 ```sh
-kubectl -n potj get externalsecret idp-$slug     # SecretSynced, Ready True
-potj logs setup --municipality $slug --env $env
+potj municipality verify <slug> --env production
 ```
+
+It checks the client secret and both Jobs, and shows what the setup Job says
+about the municipality.
 
 In Keycloak (`https://auth.<domain>/admin/`, realm `potj`):
 
@@ -263,10 +260,8 @@ Record the date and slug in the team's onboarding log.
 **The `potj-idm-config` Job fails with a missing Secret** (`secret
 "idp-<slug>" not found`, or its pod stays in `CreateContainerConfigError`):
 the Secret Manager secret has no version yet, so External Secrets could not
-create the Kubernetes Secret. Do step 5, wait for the ExternalSecret to be
-`Ready` (or force it:
-`kubectl -n potj annotate externalsecret idp-$slug force-sync=$(date +%s) --overwrite`),
-then apply `apps` again.
+create the Kubernetes Secret. Do step 5, copy the secret into the cluster with
+`potj idp sync <slug> --env <env>`, then re-run the failed jobs.
 
 **The Job fails on the realm import**: its log names the setting. Usually
 an endpoint URL or the issuer; fix the entry in a new pull request and

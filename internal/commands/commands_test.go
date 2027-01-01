@@ -33,7 +33,8 @@ type world struct {
 	stdout, stderr bytes.Buffer
 	home           string
 	variables      map[string]string
-	secrets        string // the answer of Secret Manager
+	secrets        string // the answer of Secret Manager to a list of secrets
+	versions       *versions
 }
 
 func newWorld(t *testing.T, replies map[string]runtest.Reply) *world {
@@ -54,8 +55,12 @@ func newWorld(t *testing.T, replies map[string]runtest.Reply) *world {
 			"TF_VAR_state_passphrase": passphrase, "TF_VAR_llm_api_key": llmKey, "SHELL": "/bin/testsh",
 		},
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Content-Type", "application/json")
+		if w.versions != nil && strings.Contains(request.URL.Path, "/versions") {
+			w.versions.ServeHTTP(response, request)
+			return
+		}
 		_, _ = io.WriteString(response, w.secrets)
 	}))
 	t.Cleanup(server.Close)
@@ -88,7 +93,7 @@ func (w *world) potj(t *testing.T, args ...string) error {
 	if err != nil {
 		shown += err.Error()
 	}
-	for _, value := range []string{secretKey, passphrase, llmKey} {
+	for _, value := range []string{secretKey, passphrase, llmKey, newSecret} {
 		require.NotContains(t, shown, value)
 	}
 	return err
