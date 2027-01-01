@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/scaleway/scaleway-sdk-go/scw"
 	"github.com/urfave/cli/v3"
@@ -36,6 +38,7 @@ type App struct {
 	Runner   run.Runner
 	Dir      string // the working directory
 	Home     string
+	HTTP     *http.Client       // for identity providers and registries
 	Scaleway []scw.ClientOption // for tests
 }
 
@@ -59,6 +62,7 @@ func New() (*App, error) {
 		Runner:   &run.System{},
 		Dir:      dir,
 		Home:     home,
+		HTTP:     &http.Client{Timeout: 20 * time.Second},
 	}, nil
 }
 
@@ -88,6 +92,8 @@ func (a *App) Command() *cli.Command {
 			a.status(),
 			a.verify(),
 			a.logs(),
+			a.municipality(),
+			a.idp(),
 		},
 	}
 }
@@ -143,4 +149,11 @@ func noArguments(_ context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("unexpected argument %q", cmd.Args().First())
 	}
 	return nil
+}
+
+func oneArgument(cmd *cli.Command) (string, error) {
+	if cmd.Args().Len() != 1 {
+		return "", fmt.Errorf("expected %s", cmd.ArgsUsage)
+	}
+	return cmd.Args().First(), nil
 }
