@@ -155,8 +155,9 @@ Follow the [upgrade runbook](upgrade-apps.md), and try it in staging. Approve
 production outside office hours. During the rollout old and new pods run
 side by side; searches then look at the words only.
 
-**Check**: the new server runs. With `KUBECONFIG` set as in the upgrade
-runbook:
+**Check**: the new server runs. Do this and step 7
+in the shell of `potj exec --env production`
+([setup step 8](setup.md#8-credentials-for-the-environment)):
 
 ```sh
 kubectl -n potj port-forward svc/potj-embeddings 8080:8080 &

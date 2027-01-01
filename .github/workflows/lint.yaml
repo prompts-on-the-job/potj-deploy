@@ -73,6 +73,23 @@ jobs:
             tofu -chdir="${dir}" validate
           done
 
+  cli:
+    name: CLI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v6.5.0
+        with:
+          go-version-file: go.mod
+
+      - uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          version: v2.15.0
+
+      - name: go test
+        run: go test ./...
+
   markdown:
     name: Markdown
     runs-on: ubuntu-latest
