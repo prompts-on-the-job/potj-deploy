@@ -34,7 +34,7 @@ func (a *App) embeddings() *cli.Command {
 					if err != nil {
 						return err
 					}
-					if err := a.confirm(cmd, env, "make the missing embeddings"); err != nil {
+					if err := a.confirm(ctx, cmd, env, "make the missing embeddings"); err != nil {
 						return err
 					}
 					return a.runEmbeddings(ctx, a.cluster(env))
