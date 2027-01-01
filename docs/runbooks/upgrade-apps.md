@@ -41,27 +41,22 @@ During step 3 old and new pods run side by side against the migrated
 schema. That is why a release's migrations must be backwards compatible
 for one release (expand/contract, plan §4.3).
 
-## 1. Credentials and kubeconfig
+## 1. Cluster access
 
-Start with the credentials block of the
-[setup runbook, step 8](setup.md#8-credentials-for-the-environment), for
-the environment you want to look into (`env=staging` or `env=production`).
-Only the checks need them, not the deploy. And:
+Only the checks need access, not the deploy. If you don't have `potj` or the
+cluster yet, do
+[step 8 of the setup runbook](setup.md#8-credentials-for-the-environment) and
+`potj kubeconfig --env staging` first, and the same for production.
 
-```sh
-export KUBECONFIG=~/.kube/potj-$env
-```
-
-**Check**: `kubectl -n potj get deploy` lists `potj-web`, `potj-assets`
+**Check**: `potj status --env staging` lists `potj-web`, `potj-assets`
 and `potj-mcp`.
 
 ## 2. Pick the versions
 
-What runs now:
+What runs now, and where that differs from `infra/versions.yaml`:
 
 ```sh
-grep _tag infra/versions.yaml
-kubectl -n potj get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
+potj status --env production
 ```
 
 **prompts-on-the-job**: releases are made by release-please; take the
@@ -108,11 +103,15 @@ done
 
 Release 0.2.2 and older have no embeddings image. With the
 first release that has one, also set `embeddings.enabled: true` in
-`environments/$env/app.yaml`. An hourly CronJob then makes the embeddings of
+`environments/<env>/app.yaml`. An hourly CronJob then makes the embeddings of
 the existing prompts; until it has run, a search finds those by their words
-only. To run it at once:
-`kubectl -n potj create job --from=cronjob/potj-update-embeddings embeddings-now`.
-Set it back to `false` when rolling back to 0.2.2 or older.
+only. Set it back to `false` when rolling back to 0.2.2 or older. To run the
+CronJob at once:
+
+```sh
+kubectl --context admin@potj-<env> -n potj create job \
+  --from=cronjob/potj-update-embeddings embeddings-now
+```
 
 ## 4. Change the tags
 
@@ -167,23 +166,22 @@ It takes 5–15 minutes, depending on the migrations, and ends with the rollout
 check, `helm test` and the smoke test. To watch it in the cluster:
 
 ```sh
-kubectl -n potj get jobs,pods -w
-kubectl -n potj logs -f job/potj-setup      # migrations and the hub sync
+kubectl --context admin@potj-production -n potj get jobs,pods -w
+potj logs setup --follow --env production     # migrations and the hub sync
 ```
 
 **Check**: the run is green.
 
 ## 8. Verify
 
+With `main` checked out, at the commit you deployed:
+
 ```sh
-domain=$(tofu -chdir=infra/envs/$env/platform output -raw domain)
-kubectl -n potj get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[*].image
-curl -s -o /dev/null -w '%{http_code}\n' https://www.$domain/              # 302, to the sign-in
-curl -s https://mcp.$domain/.well-known/oauth-protected-resource | jq .resource
-helm -n potj history potj --max 3                                          # last: deployed
+potj verify --env production     # or staging
 ```
 
-Then by hand:
+It compares the versions that run with `infra/versions.yaml`, and checks the
+rollouts, the Helm releases and the public addresses. Then by hand:
 
 - sign in at `https://www.<domain>/` as a test user of a municipality,
   open a few prompts, and try what the changelog says changed;
@@ -225,10 +223,15 @@ continue with one of the cases above.
 
 **The data is damaged, or the old version can't run on the new schema.**
 This means restoring the backup the deploy made, and losing everything written
-since. Decide this with the team first. Stop writes
-(`kubectl -n potj scale deploy/potj-web deploy/potj-mcp --replicas=0`),
-restore `pre-deploy-<deploy>` (step 7) in the console (**Managed Databases →
-Backups → Restore**), then roll back the tags as above. A full restore
+since. Decide this with the team first. Stop writes:
+
+```sh
+kubectl --context admin@potj-production -n potj \
+  scale deploy/potj-web deploy/potj-mcp --replicas=0
+```
+
+Then restore `pre-deploy-<deploy>` (step 7) in the console (**Managed
+Databases → Backups → Restore**), and roll back the tags as above. A full restore
 runbook is still to be written
 ([#4](https://github.com/prompts-on-the-job/potj-deploy/issues/4)).
 

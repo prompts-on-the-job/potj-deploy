@@ -24,6 +24,9 @@ Requirements: OpenTofu ≥ 1.11, `kubectl` and `helm` on the `PATH` (the
 
 ## Credentials
 
+`potj exec --env <env>` starts a shell with all of these, from 1Password
+([setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment)).
+
 | Variable | Used by |
 | --- | --- |
 | `SCW_ACCESS_KEY`, `SCW_SECRET_KEY` | Scaleway provider and the S3 state backend (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` with the same values) |
@@ -84,9 +87,9 @@ Both environments run the versions in `infra/versions.yaml`. The cluster
 pulls the public images from ghcr.io
 ([docs/interfaces.md](../docs/interfaces.md#images)).
 
-From a workstation, with the credentials of
-[setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment)
-(use this for production only when GitHub Actions can't be used: it skips
+From a workstation, in the shell of `potj exec --env <env>`
+([setup step 8](../docs/runbooks/setup.md#8-credentials-for-the-environment);
+use this for production only when GitHub Actions can't be used: it skips
 staging and the approval):
 
 ```sh
@@ -143,7 +146,7 @@ The result is `planned` (stored, not applied), `applying` (still running, or
 interrupted), `applied` or `failed`. A stage without changes stores nothing.
 The plans hold secrets and the municipality list: don't publish them.
 
-To read one, with the environment's credentials (setup step 8):
+To read one, in the shell of `potj exec --env <env>`:
 
 ```sh
 export AWS_REGION=nl-ams AWS_ENDPOINT_URL=https://s3.nl-ams.scw.cloud
@@ -193,10 +196,10 @@ come from the GitHub environment `staging`: `SCW_ACCESS_KEY`,
 `MUNICIPALITIES_DEPLOY_KEY`.
 
 A full rebuild is rarely needed. To tear it down, destroy the stages in
-reverse order, with two extra steps:
+reverse order, with two extra steps, in the shell of
+`potj exec --env staging`:
 
 ```sh
-export KUBECONFIG=~/.kube/potj-staging
 # The uploads claim is protected against destroy (prevent_destroy): take
 # it out of the state, destroy the stage, then delete the claim, which
 # deletes the File Storage behind it.
@@ -218,7 +221,11 @@ destroy again:
 ```sh
 tofu -chdir=infra/envs/staging/platform state rm 'module.platform.module.kapsule.scaleway_k8s_pool.zone["nl-ams-1"]'
 tofu -chdir=infra/envs/staging/platform destroy
-rm ~/.kube/potj-staging
+# In your own shell: the exec shell has a temporary kubeconfig.
+exit
+kubectl config delete-context admin@potj-staging
+kubectl config delete-cluster potj-staging
+kubectl config delete-user potj-staging-admin
 ```
 
 Use the pool the error names. Afterwards only the two secrets from
@@ -235,8 +242,8 @@ See the runbook
 An interrupted apply can leave a release in `pending-upgrade`:
 
 ```sh
-helm -n potj history potj
-helm -n potj rollback potj <last deployed revision>
+helm --kube-context admin@potj-<env> -n potj history potj
+helm --kube-context admin@potj-<env> -n potj rollback potj <last deployed revision>
 ```
 
 then apply `apps` again.

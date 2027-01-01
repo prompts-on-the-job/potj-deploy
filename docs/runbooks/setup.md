@@ -23,12 +23,12 @@ with a **Check**; don't go on until it passes.
   - access to the registrar of both domains (name servers, DNSSEC);
   - admin rights on `prompts-on-the-job/potj-deploy`;
   - an API key for the language model.
-- **Tools**: OpenTofu ≥ 1.11, `kubectl`, `helm`, Docker (or Colima; only
-  to copy images), `gh`, `jq`, `dig`, and the
+- **Tools**: OpenTofu ≥ 1.11, `kubectl`, `helm`, Go, Docker (or Colima;
+  only to copy images), `gh`, `jq`, `dig`, the 1Password CLI `op`, and the
   [Scaleway CLI](https://github.com/scaleway/scaleway-cli) `scw`. On macOS:
 
   ```sh
-  brew install opentofu kubectl helm gh jq scw
+  brew install opentofu kubectl helm go gh jq scw 1password-cli
   ```
 
 ## 2. Passphrases
@@ -241,34 +241,45 @@ the reviewers, `"can_admins_bypass": false` and a deployment branch policy.
 ## 8. Credentials for the environment
 
 From here on everything runs with the environment's CI key, not your
-organisation key. The other runbooks start from this block too. Set `env`
-to the environment you work on, and fill in that environment's values:
+organisation key. The other runbooks start here too.
+
+Install the command line tool of this repository. It needs Go, and does the
+day-to-day tasks of these runbooks:
 
 ```sh
-env=production   # or staging; used as $env below (the shell expands it, no export needed)
-project_id=$(sed -n 's/^project_id *= *"\(.*\)"/\1/p' infra/envs/$env/platform/terraform.tfvars)
-
-export SCW_CONFIG_PATH="$HOME/.config/scw/none.yaml"   # see step 3
-export SCW_DEFAULT_ORGANIZATION_ID=...                 # as in step 3; scw needs it
-export SCW_ACCESS_KEY='<CI access key of $env>' SCW_SECRET_KEY='<CI secret key of $env>'
-export AWS_ACCESS_KEY_ID=$SCW_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$SCW_SECRET_KEY
-export GRAFANA_HTTP_HEADERS="{\"X-Auth-Token\": \"$SCW_SECRET_KEY\"}"   # Cockpit's Grafana
-export TF_VAR_state_passphrase='<state passphrase of $env>'
-export TF_VAR_llm_api_key='<LLM key>'
+go install ./cmd/potj     # into $(go env GOPATH)/bin; again after a git pull
 ```
 
-The `scw` CLI refuses most commands without an organisation ID, even
-when they name a project. OpenTofu doesn't use it: the provider blocks
-set no organisation, so it is not a second source.
+Run it from this checkout. It takes the credentials from 1Password, with the
+[1Password CLI](https://developer.1password.com/docs/cli/) `op`. Once per
+environment, make an item `potj-deploy staging` or `potj-deploy production`
+with these fields (the names have to match):
 
-**Check**: the key can read the environment's project, where bootstrap
-put two secrets:
+| Field | Value |
+| --- | --- |
+| `access-key`, `secret-key` | The environment's CI key from step 5 |
+| `state-passphrase` | The environment's passphrase from step 2 |
+| `llm-api-key` | The language model key |
+| `organization-id` | The organisation ID, as in step 3; `scw` needs it |
+
+If the items are not in your default vault, set `POTJ_OP_VAULT` to the name of
+the vault. Without 1Password, set `SCW_ACCESS_KEY`, `SCW_SECRET_KEY`,
+`SCW_DEFAULT_ORGANIZATION_ID`, `TF_VAR_state_passphrase` and
+`TF_VAR_llm_api_key` yourself: when a Scaleway key is set, `potj` uses only the
+variables.
+
+For commands of other programs, such as `tofu` and `scw`, start a shell that
+has the credentials:
 
 ```sh
-scw secret secret list region=nl-ams project-id=$project_id -o json | jq -r '.[].name'
+potj exec --env production     # or staging; leave it with exit
 ```
 
-lists `eso-credentials` and `smtp-credentials`.
+In that shell `$env` and `$project_id` are set, and `kubectl` and `helm` use
+the cluster of that environment, whatever your current context is.
+
+**Check**: `potj doctor --env production` shows no `FAIL`. Before step 9 or
+the first deploy there is no cluster yet, so only that check may fail.
 
 ## Deploy from GitHub (instead of steps 9–14)
 
@@ -288,14 +299,11 @@ fails halfway, fix the cause and use *Re-run failed jobs*: stages that are
 done change nothing. A first install of a release that failed is replaced,
 which the deploy refuses: run the workflow by hand with `allow_replace`.
 
-**Check**: the run is green, its smoke test included. Then get a kubeconfig
-for yourself, with the credentials of step 8:
+**Check**: the run is green, its smoke test included. Then add the cluster to
+your `~/.kube/config`, as the context `admin@potj-<env>`:
 
 ```sh
-tofu -chdir=infra/envs/$env/platform init
-tofu -chdir=infra/envs/$env/platform output -raw kubeconfig_file > ~/.kube/potj-$env
-chmod 600 ~/.kube/potj-$env
-export KUBECONFIG=~/.kube/potj-$env
+potj kubeconfig --env production     # or staging
 ```
 
 Go on with step 15.
@@ -303,20 +311,21 @@ Go on with step 15.
 ## 9. Platform
 
 Get the municipality lists first
-([infra/README.md](../../infra/README.md#municipality-lists)).
+([infra/README.md](../../infra/README.md#municipality-lists)). Run steps 9–14
+in the shell of `potj exec` ([step 8](#8-credentials-for-the-environment)).
 
 ```sh
 tofu -chdir=infra/envs/$env/platform init
 tofu -chdir=infra/envs/$env/platform apply
 ```
 
-Expect 15–25 minutes (cluster, node pools, database). Then get a
-kubeconfig for yourself:
+Expect 15–25 minutes (cluster, node pools, database). Then add the cluster to
+your `~/.kube/config`, and start the shell again so that it knows the cluster:
 
 ```sh
-tofu -chdir=infra/envs/$env/platform output -raw kubeconfig_file > ~/.kube/potj-$env
-chmod 600 ~/.kube/potj-$env
-export KUBECONFIG=~/.kube/potj-$env
+potj kubeconfig --env $env
+exit
+potj exec --env production     # or staging
 ```
 
 **Check**:
@@ -454,8 +463,8 @@ municipality is listed, nobody can sign in through OIDC: that is expected.
 ## 17. Clean up
 
 - Delete the organisation API key from step 3.
-- Store the kubeconfig only where it is needed; it is in the platform
-  state as well.
+- Keep the cluster in your `~/.kube/config` only where you need it: it is in
+  the platform state as well, and `potj kubeconfig` adds it again.
 
 Set up staging with steps 8–14 too, with `env=staging` and the staging
 credentials. It stays running on a single node

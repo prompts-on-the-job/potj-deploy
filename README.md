@@ -34,6 +34,7 @@ platform/
 environments/
   local/                values for the k3d cluster + two test municipalities
   production/           *.example.yaml for a managed cluster
+cmd/potj/, internal/    potj: the command line tool of the runbooks
 scripts/
   dev-up.sh             deploy everything on the local cluster, with the
                         published images pulled and imported into k3d
@@ -239,7 +240,8 @@ Removing an entry deactivates the hub (no schema is dropped); set
 `helm lint --strict` and `helm template` for the local and production
 values, the schema rejections, kubeconform with CRD schemas (Keycloak from
 the vendored CRDs, CNPG and Gateway API from the datreeio CRDs-catalog) and
-shellcheck. `.github/workflows/e2e.yaml` builds the cluster and runs
+shellcheck. For `potj`, CI runs `golangci-lint run` and `go test ./...`.
+`.github/workflows/e2e.yaml` builds the cluster and runs
 `dev-up.sh`, `helm test` and `e2e.sh`; it needs a `POTJ_CHECKOUT_TOKEN`
 secret with read access to the private sibling repositories. Actions are
 pinned in `.github/workflows/actions.lock` (`gh actions-lock`).

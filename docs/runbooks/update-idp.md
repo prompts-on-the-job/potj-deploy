@@ -27,14 +27,14 @@ on a moment.
 
 ## 0. Credentials
 
-Start with the credentials block of the
-[setup runbook, step 8](setup.md#8-credentials-for-the-environment) for
-the environment (`env=staging` or `env=production`), and:
+Start a shell with the credentials of the environment
+([setup runbook, step 8](setup.md#8-credentials-for-the-environment)), and do
+the rest in it:
 
 ```sh
-export KUBECONFIG=~/.kube/potj-$env
-slug=simplon      # the municipality's slug
-name=idp-$slug    # its idp.clientSecretRef.name in municipalities.yaml
+potj exec --env production     # or staging
+slug=simplon                   # the municipality's slug
+name=idp-$slug                 # its idp.clientSecretRef.name in municipalities.yaml
 ```
 
 Work from an up-to-date `main`, the code that is deployed:
@@ -150,7 +150,7 @@ For the client ID, issuer, endpoints, `extraScopes` or e-mail domains.
    Its upgrade runs the `potj-idm-config` Job.
 
    **Check**: the run is green, and
-   `kubectl -n potj logs job/potj-idm-config` shows no error.
+   `potj logs idm-config --env $env` shows no error.
 
 ## 3. Verify
 

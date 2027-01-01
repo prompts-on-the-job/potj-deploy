@@ -15,5 +15,7 @@ layout in [infra/README.md](../../infra/README.md).
 Every runbook starts with a summary (when, who, duration, impact), gives
 each step a **Check** to pass before going on, says where to **Stop**, and
 ends with a checklist. Commands run from the root of the potj-deploy
-checkout, with the credentials of
-[setup step 8](setup.md#8-credentials-for-the-environment).
+checkout. Most use `potj`, the command line tool in `cmd/potj`; install it and
+set up its credentials with
+[setup step 8](setup.md#8-credentials-for-the-environment). `potj --help` lists
+its commands. Each one names its environment with `--env`.

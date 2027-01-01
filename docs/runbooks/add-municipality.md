@@ -92,13 +92,13 @@ issuer you were given.
 
 ## 3. Credentials
 
-Start with the credentials block of the
-[setup runbook, step 8](setup.md#8-credentials-for-the-environment), for
-the environment you change (`env=staging` or `env=production`), and:
+Start a shell with the credentials of the environment you change
+([setup runbook, step 8](setup.md#8-credentials-for-the-environment)), and do
+the rest in it:
 
 ```sh
-export KUBECONFIG=~/.kube/potj-$env
-slug=den-haag     # from step 1
+potj exec --env production     # or staging
+slug=den-haag                  # from step 1
 ```
 
 **Check**: `kubectl -n potj get deploy` lists `potj-web`.
@@ -218,12 +218,12 @@ The plan creates the `idp-<slug>` ExternalSecret and updates the
 3. the `potj-setup` Job creates the hub and schema `org_<slug>`, and the
    accounts of its administrators.
 
-Watch it in a second terminal:
+Watch it in a second terminal, in the same kind of shell:
 
 ```sh
 kubectl -n potj get externalsecret idp-$slug
-kubectl -n potj logs -f job/potj-idm-config
-kubectl -n potj logs -f job/potj-setup
+potj logs idm-config --follow --env $env
+potj logs setup --follow --env $env
 ```
 
 **Check**: the run is green.
@@ -234,7 +234,7 @@ In the cluster:
 
 ```sh
 kubectl -n potj get externalsecret idp-$slug     # SecretSynced, Ready True
-kubectl -n potj logs job/potj-setup | grep -i "$slug"
+potj logs setup --municipality $slug --env $env
 ```
 
 In Keycloak (`https://auth.<domain>/admin/`, realm `potj`):
@@ -335,7 +335,7 @@ administrators itself, in the app's **Admin → Members**.
 Warnings about administrators are in the setup Job's log:
 
 ```sh
-kubectl -n potj logs job/potj-setup | grep -i "$slug"
+potj logs setup --municipality <slug> --env production
 ```
 
 - **Listed as administrator, but is not one**: the hub has other
